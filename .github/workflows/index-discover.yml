@@ -111,6 +111,8 @@ jobs:
       # Some entries failing is the point of this step, so its exit code is not the
       # verdict; the results file is.
       - name: install, run and uninstall every generated entry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           bash scripts/index-check.sh --index out/generated.json \
             --only "${{ needs.generate.outputs.ids }}" --results "out/results-${{ matrix.os }}.tsv" || true
