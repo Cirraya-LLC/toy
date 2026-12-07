@@ -1,0 +1,13 @@
+# Entries that fail index-check for a reason only upstream can fix, each with the
+# upstream issue that tracks it: owner/repo, the class of failure it explains (entry,
+# runtime or network, as index-check names them), and the issue's URL. While that issue
+# is open, a failure of that class is still printed in full but does not fail the run;
+# a failure of any other class counts as usual. Once the issue is closed the entry
+# counts again, and the run says to remove its line here.
+#
+# Only for a failure that is upstream's and already reported there. A failure of the
+# entry (a renamed asset, a wrong [bin] path) is fixed in the entry, not listed here.
+
+# Ubuntu 26.04 replaced libxml2.so.2 with libxml2.so.16, and hurl's generic Linux build
+# links the old one: it installs, then will not start (2026-11-14).
+Orange-OpenSource/hurl  runtime  https://github.com/Orange-OpenSource/hurl/issues/5426

@@ -10,6 +10,12 @@
 #
 # A 200 only says the bytes are there. It says nothing about whether they run, or
 # whether the path on the right of [bin] is right inside that archive.
+#
+# Two kinds of missing file are upstream's, not the entry's, and are listed rather than
+# counted: a release that went out half built (a workflow run on its tag failed or was
+# cancelled -- toy installs the release before it), and an entry whose failure an open
+# upstream issue in index/upstream-issues.txt already explains. Both are asked through
+# toy-index, which may use GitHub's API; toy may not.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,6 +33,8 @@ done
 
 TOY="$(mktemp -d)/toy"
 ( cd "$ROOT" && go build -o "$TOY" ./cmd/toy ) || exit 2
+TOYINDEX="$(dirname "$TOY")/toy-index"
+( cd "$ROOT" && go build -o "$TOYINDEX" ./cmd/toy-index ) || exit 2
 HOME_DIR="$(mktemp -d)"
 trap 'rm -rf "$HOME_DIR" "$(dirname "$TOY")"' EXIT
 export TOY_HOME="$HOME_DIR"
@@ -35,10 +43,14 @@ export TOY_HOME="$HOME_DIR"
 "$TOY" index rm default >/dev/null 2>&1 || true
 "$TOY" index add local "file://$INDEX" >/dev/null 2>&1
 
-TOY="$TOY" INDEX="$INDEX" ONLY="$ONLY" python3 - <<'PY'
+TOY="$TOY" TOYINDEX="$TOYINDEX" LIST="$ROOT/index/upstream-issues.txt" INDEX="$INDEX" ONLY="$ONLY" python3 - <<'PY'
 import json, os, re, subprocess, sys
 
 toy, index, only = os.environ["TOY"], os.environ["INDEX"], os.environ["ONLY"]
+toyindex, upstream_list = os.environ["TOYINDEX"], os.environ["LIST"]
+
+def ask(*args):
+    return subprocess.run([toyindex, "upstream", *args], capture_output=True, text=True).stdout.strip()
 wanted = {s.strip().lower() for s in only.split(",") if s.strip()}
 pkgs = json.load(open(index))["packages"]
 if wanted:
@@ -47,6 +59,7 @@ if wanted:
 ok = bad = 0
 no_platform = []
 fails = []
+excused = []   # (id, platforms, why, link): missing for a reason that is upstream's
 for p in pkgs:
     tf = p.get("toyfile", "")
     tmpl = {}
@@ -99,6 +112,21 @@ for p in pkgs:
             if v2:
                 print(f"  {p['id']}: {tag} has no files; checking {latest}, the release GitHub marks as latest")
                 results = check(latest, v2)
+    missing = [plat for plat, code, _ in results if code != "200"]
+    if missing:
+        st = ask("release", f"{owner}/{repo}", tag)
+        why, link = "", ""
+        if st.startswith("incomplete "):
+            why, link = f"{tag} went out half built (a release run did not finish)", st.split(" ", 1)[1]
+        else:
+            # A file that is not there is an entry-class failure (index-check calls a
+            # 404 that); only a line for that class excuses it.
+            known = ask("issue", "--list", upstream_list, p["id"]).split()
+            if len(known) == 3 and known[0] in ("open", "unknown") and known[1] == "entry":
+                why, link = "known upstream", known[2]
+        if why:
+            excused.append((p["id"], ", ".join(missing), why, link))
+            results = [r for r in results if r[1] == "200"]
     for plat, code, asset in results:
         if code == "200":
             ok += 1
@@ -109,6 +137,10 @@ for p in pkgs:
 print(f"\n════ {ok} URLs returned 200 / {bad} did not ({len(pkgs)} entries) ════")
 if no_platform:
     print(f"({len(no_platform)} entries carry no inline toyfile, so their assets cannot be checked here)")
+if excused:
+    print("missing, but upstream's to fix (not counted):")
+    for pid, plats, why, link in excused:
+        print(f"  ! {pid}  {plats}  {why}  {link}")
 for pid, plat, why in fails:
     print(f"  ✗ {pid}  {plat}  {why}")
 sys.exit(1 if bad else 0)

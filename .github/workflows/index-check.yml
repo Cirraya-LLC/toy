@@ -14,6 +14,7 @@ on:
     paths:
       - "index/**"
       - "scripts/index-check.sh"
+      - "scripts/index-urls.sh"
       - ".github/workflows/index-check.yml"
 
 permissions:
@@ -98,10 +99,14 @@ jobs:
       # up on only one of them is itself worth knowing about.
       - name: index-urls (every declared platform, not just this runner's)
         if: github.event_name == 'pull_request' && steps.only.outputs.skip != '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/index-urls.sh --only "${{ steps.only.outputs.ids }}"
 
       - name: index-urls (everything)
         if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/index-urls.sh
 
   # A failure of the scheduled run has to leave a trace: nobody reads the logs of a
