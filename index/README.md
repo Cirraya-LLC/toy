@@ -248,6 +248,14 @@ place and stays on the issue for a person.
 GITHUB_TOKEN=$(gh auth token) go run ./cmd/toy-index dead --state /tmp/dead.tsv --days 1   # who looks dead right now
 ```
 
+**Two upstream failures are noted without turning the run red**: a release that went out
+half built (a workflow run on its tag failed or was cancelled, leaving some platforms'
+files missing while `toy` falls back to the release before it), and an entry paired with
+a still-open upstream issue in **`index/upstream-issues.txt`** (`owner/repo`, the one
+class of failure `entry|runtime|network` it explains, and the `github.com` issue URL).
+Once that upstream issue is closed, the failure counts again and the run asks for the
+line to be removed.
+
 ## What's in it
 
 The JSON file is the list, and https://toy.cirraya.com shows it with search. It

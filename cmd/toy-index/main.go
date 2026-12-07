@@ -55,6 +55,8 @@ var usageLines = []string{
 	"       toy-index drop    owner/repo...                  remove for now; discovery may propose it again",
 	"       toy-index add --toyfile <toy.toml> [--update] owner/repo   a hand-written inline entry, held to gen's rules",
 	"       toy-index dead --state <file> [--results <tsv>[,<tsv>...]] [--days 3] [--apply] [--report <pr-body.md>]",
+	"       toy-index upstream release owner/repo tag   pending | incomplete <run-url> | renamed",
+	"       toy-index upstream issue [--list index/upstream-issues.txt] owner/repo   open|closed|unknown <kind> <url>",
 	"",
 	"  --repos   Repo list, one owner/repo per line. # starts a comment (whole line or trailing); blank lines ignored",
 	"  --out     Index JSON to merge into (a new empty one is created if it does not exist)",
@@ -77,6 +79,10 @@ var usageLines = []string{
 	"  dead finds entries whose GitHub repository is gone or has no releases left, and that index-check",
 	"  (--results) failed and passed nowhere. --state counts the daily runs in a row that found each one;",
 	"  at --days, --apply drops it from the index and --report gets the pull request text.",
+	"",
+	"  upstream answers the scripts when a failure may be upstream's: whether a release with missing",
+	"  files had a workflow run fail or get cancelled, and whether index/upstream-issues.txt names an",
+	"  upstream issue for an entry and that issue is still open.",
 	"",
 	"Flags go before positional arguments: Go's flag package stops parsing at the first non-flag argument.",
 }
@@ -114,11 +120,13 @@ func run(ctx context.Context, args []string) error {
 		return runAdd(ctx, args[1:])
 	case "dead":
 		return runDead(ctx, args[1:])
+	case "upstream":
+		return runUpstream(ctx, args[1:])
 	case "-h", "--help", "help":
 		printUsage()
 		return nil
 	default:
-		return fmt.Errorf("unknown subcommand %q; the subcommands are gen, discover, merge, add, dead, decline, delist and drop", args[0])
+		return fmt.Errorf("unknown subcommand %q; the subcommands are gen, discover, merge, add, dead, upstream, decline, delist and drop", args[0])
 	}
 }
 

@@ -40,6 +40,11 @@ Usage: scripts/index-check.sh [options]
                         (a fake upstream over file://)
   --results <file>      also write one line per entry, id<TAB>pass|fail|skip<TAB>detail,
                         for a script to read (the discovery workflow keeps only passes)
+
+A failure of an entry that index/upstream-issues.txt pairs with a still-open upstream
+issue is printed in full but not counted. A release that went out half built (a
+workflow run on its tag failed or was cancelled) is installed from the release before
+it, as toy does, and noted rather than failed.
   -h, --help            this text
 
 Options must come before arguments. Exit codes: 0 all passed, 1 some failed.
@@ -93,6 +98,11 @@ tmo() {
 echo "== building toy ==" >&2
 TOY="$WORK/toy"
 ( cd "$ROOT" && go build -o "$TOY" ./cmd/toy ) || die "failed to build toy"
+# toy-index asks GitHub what the client never does (§14.11): whether a release with
+# missing files was half built, and whether an upstream issue explains a failure.
+TOYINDEX="$WORK/toy-index"
+( cd "$ROOT" && go build -o "$TOYINDEX" ./cmd/toy-index ) || die "failed to build toy-index"
+UPSTREAM_LIST="$ROOT/index/upstream-issues.txt"
 
 # The index may be a URL, file://, or a bare path. Always materialize one local copy
 # first and feed **that copy** to toy: this way "the entries we enumerated" and "the
@@ -237,37 +247,21 @@ ran() {
 }
 
 SKIPN=0
-# release_state tells "upstream is still publishing" from "upstream renamed the file",
-# for a tag whose release file was missing. toy falls back to the release before it in
-# that case, so the install succeeds either way -- which would hide a rename from this
-# check forever. Asking is fine here (this is our maintenance job, not the client) and
-# happens only on that fallback.
+# release_state tells why a tag's release file was missing. toy falls back to the release
+# before it in that case, so the install succeeds either way -- which would hide a rename
+# from this check forever. Asking is fine here (this is our maintenance job, not the
+# client) and happens only on that fallback.
 #
-# A draft, a missing release, or one published in the last six hours: still
-# publishing (some projects publish first and upload after). Published longer ago and
-# still without the file: renamed. Only GitHub can be asked; elsewhere it is assumed to
-# be still publishing, and a rename there shows up as the same note day after day.
-release_state() { # $1=source $2=tag -> prints pending|renamed
+#   pending      a draft, no release, or published in the last six hours: still publishing
+#   incomplete   a workflow run on the tag failed or was cancelled: upstream's release went
+#                out half built (dua-cli v3.0.1, coreutils 0.13.0), and the entry is right
+#   renamed      published hours ago and every run finished: the files really changed
+#
+# Only GitHub can be asked; elsewhere it is assumed to be still publishing, and a rename
+# there shows up as the same note day after day.
+release_state() { # $1=source $2=tag -> prints pending | incomplete <run-url> | renamed
   case "$1" in github:*) ;; *) echo pending; return ;; esac
-  local url="https://api.github.com/repos/${1#github:}/releases/tags/$2" json
-  # Two spellings rather than an optional array: macOS's bash 3.2 treats an empty
-  # "${arr[@]}" as unbound under set -u.
-  if [ -n "${GITHUB_TOKEN:-}" ]; then
-    json=$(curl -fsS --max-time 20 -H "Authorization: Bearer $GITHUB_TOKEN" "$url" 2>/dev/null) || json=""
-  else
-    json=$(curl -fsS --max-time 20 "$url" 2>/dev/null) || json=""
-  fi
-  printf '%s' "$json" | python3 -c '
-import datetime, json, sys
-try:
-    r = json.load(sys.stdin)
-except Exception:
-    print("pending"); sys.exit()
-p = r.get("published_at")
-if r.get("draft") or not p:
-    print("pending"); sys.exit()
-age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(p.replace("Z", "+00:00"))
-print("renamed" if age.total_seconds() > 6 * 3600 else "pending")' 2>/dev/null || echo pending
+  "$TOYINDEX" upstream release "${1#github:}" "$2" 2>/dev/null || echo pending
 }
 
 ID=""; SRC=""; LOG="$WORK/install.log"; HOME_DIR=""
@@ -279,8 +273,32 @@ result() { # $1=pass|fail|skip $2=detail
 }
 
 fail() { # $1=category $2=explanation
+  local why="$2" known
+  # An upstream issue already explains this one (index/upstream-issues.txt). Everything
+  # is still printed -- it is the same failure -- but it is not what makes the run red:
+  # a check that stays red for a problem nobody here can fix stops being read.
+  # Only the class of failure the line names: if a listed entry fails some other way,
+  # that is new, and it counts.
+  local state kind url
+  read -r state kind url < <("$TOYINDEX" upstream issue --list "$UPSTREAM_LIST" "$ID" 2>/dev/null)
+  if [ "${kind:-}" = "$1" ]; then
+    case "$state" in
+      open|unknown)
+        [ "$state" = unknown ] && why="$why (GitHub could not be asked about the issue; treated as still open)"
+        printf '%s!%s %s  [%s, known upstream: %s]  %s\n' "$C_Y" "$C_0" "$ID" "$1" "$url" "${SRC:-—}" >&2
+        say "    $why"
+        tail -n 12 "$LOG" 2>/dev/null | sed 's/^/      | /' >&2
+        printf '%s\t%s\t%s\n' "$ID" "$url" "$1: $why" >> "$WORK/known.txt"
+        KNOWN=$((KNOWN+1))
+        result fail "known upstream ($url): $1: $why"
+        rm -rf "$HOME_DIR"
+        return ;;
+      closed)
+        why="$why (index/upstream-issues.txt names $url, which upstream has closed: remove that line; if this still fails, the entry needs a person)" ;;
+    esac
+  fi
   printf '%s✗%s %s  [%s]  %s\n' "$C_R" "$C_0" "$ID" "$1" "${SRC:-—}" >&2
-  say "    $2"
+  say "    $why"
   tail -n 12 "$LOG" 2>/dev/null | sed 's/^/      | /' >&2
   # The raw `error:` line is the only thing in an issue that can name **which URL** or
   # **which file**.
@@ -290,14 +308,16 @@ fail() { # $1=category $2=explanation
   # the issue as mojibake.
   raw="$(grep -m1 '^error:' "$LOG" 2>/dev/null | tr -d '\t')"
   [ -n "$raw" ] || raw="$(tail -n 1 "$LOG" 2>/dev/null | tr -d '\t')"
-  printf '%s\t%s\t%s\t%s\t%s\n' "$ID" "${SRC:-—}" "$1" "$2" "$raw" >> "$WORK/failures.txt"
-  result fail "$1: $2"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$ID" "${SRC:-—}" "$1" "$why" "$raw" >> "$WORK/failures.txt"
+  result fail "$1: $why"
   rm -rf "$HOME_DIR"
 }
 
 PASS=0
+KNOWN=0
 N=0
 : > "$WORK/failures.txt"
+: > "$WORK/known.txt"
 
 while IFS=$'\t' read -r ID SRC; do
   [ -n "$ID" ] || continue
@@ -354,11 +374,16 @@ while IFS=$'\t' read -r ID SRC; do
   pending=""
   if grep -q ' is tagged, but its release file' "$LOG"; then
     newtag=$(sed -n 's/^warning: [^ ]* \([^ ]*\) is tagged, but its release file.*/\1/p' "$LOG" | head -n 1)
-    if [ "$(release_state "$SRC" "$newtag")" = renamed ]; then
-      fail "entry" "the newest release $newtag has been published for hours, but has no file the entry names — upstream renamed its assets; regenerate this entry"; continue
-    fi
+    state="$(release_state "$SRC" "$newtag")"
     got=$(sed -n 's/.*Installing \([^ ,]*\),.*/\1/p' "$LOG" | head -n 1)
-    pending="  [$newtag has no release files (still publishing, or not a release); installed ${got:-an earlier release}]"
+    case "$state" in
+      renamed)
+        fail "entry" "the newest release $newtag has been published for hours, but has no file the entry names — upstream renamed its assets; regenerate this entry"; continue ;;
+      incomplete\ *)
+        pending="  [$newtag went out half built: a release run on it did not finish (${state#incomplete }); installed ${got:-an earlier release}]" ;;
+      *)
+        pending="  [$newtag has no release files (still publishing, or not a release); installed ${got:-an earlier release}]" ;;
+    esac
   fi
 
   # Symlinks: this TOY_HOME is brand new, so everything in bin/ came from the entry we
@@ -419,12 +444,18 @@ while IFS=$'\t' read -r ID SRC; do
   rm -rf "$HOME_DIR"
 done < "$WORK/entries.tsv"
 
-FAILN=$(( TOTAL - PASS - SKIPN ))
+FAILN=$(( TOTAL - PASS - SKIPN - KNOWN ))
 say ""
-if [ "$SKIPN" -gt 0 ]; then
-  say "════ $PASS passed / $FAILN failed / $SKIPN not built for this platform (of $TOTAL) · $PLATFORM ════"
-else
-  say "════ $PASS passed / $FAILN failed (of $TOTAL) · $PLATFORM ════"
+line="$PASS passed / $FAILN failed"
+[ "$KNOWN" -gt 0 ] && line="$line / $KNOWN known upstream"
+[ "$SKIPN" -gt 0 ] && line="$line / $SKIPN not built for this platform"
+say "════ $line (of $TOTAL) · $PLATFORM ════"
+if [ "$KNOWN" -gt 0 ]; then
+  say ""
+  say "Known upstream problems (printed above, not counted; index/upstream-issues.txt):"
+  while IFS=$'\t' read -r id url why; do
+    say "- **$id** — $why — $url"
+  done < "$WORK/known.txt"
 fi
 [ "$FAILN" -eq 0 ] && exit 0
 
