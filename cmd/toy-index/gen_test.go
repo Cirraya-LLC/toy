@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -465,5 +466,79 @@ func TestGenRefusesACommandNameThatCarriesAPlatform(t *testing.T) {
 		for _, e := range loadOut(t, out).Packages {
 			t.Errorf("wrote an entry whose command name carries a platform:\n%s", e.Toyfile)
 		}
+	}
+}
+
+// dnote/dnote's latest GitHub release is cli-v0.19.0, while its git tags still carry
+// bare v0.6.2 tags from 2019 (plus server-v0.15.0). Shown only cli-v0.19.0, semver.Max
+// saw one prefix and accepted it; on the real tag list the client picked v0.6.2 instead.
+// A non-repo prefix is only installable when every tag in the repository shares it.
+func TestGenRefusesSubprojectPrefixThatClientWillNotPick(t *testing.T) {
+	gitRoot := t.TempDir()
+	makeTags := func(id string, tags ...string) {
+		t.Helper()
+		dir := filepath.Join(gitRoot, filepath.FromSlash(id))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit := func(args ...string) {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(),
+				"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+				"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+			)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		runGit("init", "-q")
+		runGit("commit", "-q", "--allow-empty", "-m", "init")
+		for _, tag := range tags {
+			runGit("tag", tag)
+		}
+	}
+
+	makeTags("dnote/dnote", "v0.6.2", "cli-v0.19.0", "server-v0.15.0")
+	makeTags("mono/suite", "cli-v1.0.0", "server-v1.0.0")
+	makeTags("org/only-one", "tool-v1.1.0", "tool-v1.2.0")
+
+	repos := map[string]fakeRepo{
+		"dnote/dnote": {
+			desc: "d", license: "Apache-2.0", tag: "cli-v0.19.0",
+			assets: []string{"dnote_0.19.0_linux_amd64.tar.gz", "dnote_0.19.0_darwin_arm64.tar.gz"},
+		},
+		"mono/suite": {
+			desc: "d", license: "MIT", tag: "cli-v1.0.0",
+			assets: []string{"suite_1.0.0_linux_amd64.tar.gz"},
+		},
+		"org/only-one": {
+			desc: "d", license: "MIT", tag: "tool-v1.2.0",
+			assets: []string{"tool_1.2.0_linux_amd64.tar.gz"},
+		},
+	}
+	srv := fakeAPI(t, repos)
+	cfg := genConfig{
+		repos: []string{"dnote/dnote", "mono/suite", "org/only-one"},
+		out:   filepath.Join(t.TempDir(), "idx.json"),
+		prov:  newGitHub(srv.URL, ""),
+		host: host.Host{
+			Clone:   filepath.ToSlash(gitRoot) + "/{owner}/{repo}",
+			Release: "https://example.invalid/{owner}/{repo}/{tag}/{asset}",
+		},
+	}
+
+	if r := genOne(t.Context(), cfg, &index.Index{Version: index.Version}, "dnote/dnote"); r.err == nil || !strings.Contains(r.err.Error(), "v0.6.2") {
+		t.Fatalf("dnote/dnote should fail naming v0.6.2, got %v", r.err)
+	}
+	if r := genOne(t.Context(), cfg, &index.Index{Version: index.Version}, "mono/suite"); r.err == nil || !strings.Contains(r.err.Error(), "2 different projects") {
+		t.Fatalf("mono/suite should fail on two prefixes, got %v", r.err)
+	}
+	if err := gen(t.Context(), cfg); err != nil {
+		t.Fatalf("gen failed: %v", err)
+	}
+	idx := loadOut(t, cfg.out)
+	if len(idx.Packages) != 1 || idx.Packages[0].ID != "org/only-one" {
+		t.Fatalf("wrote %+v, want only org/only-one", idx.Packages)
 	}
 }

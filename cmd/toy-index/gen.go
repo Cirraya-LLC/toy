@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/Cirraya-LLC/toy/internal/assetname"
 	"github.com/Cirraya-LLC/toy/internal/fetch"
@@ -195,12 +196,19 @@ func genOne(ctx context.Context, cfg genConfig, idx *index.Index, line string) g
 	// through is the same judgement as unstableBinPath: an entry nobody can install
 	// does not belong in the index, and `toy install` failing at step one gives no
 	// hint that the tag SHAPE was the problem.
-	if _, verr := semver.Max([]string{info.Tag}, true, r.Repo); verr != nil {
+	v, verr := semver.Max([]string{info.Tag}, true, r.Repo)
+	if verr != nil {
 		res.err = fmt.Errorf("the latest release is tagged %q, and semver can find no version in it "+
 			"(it has to look like v1.2.3, or carry one after a package name like jq-1.8.2). "+
 			"The client picks versions with `git ls-remote --tags` + semver, so it would not recognise a "+
 			"single version here -- listing this repo produces an entry nobody can install", tomlSafe(info.Tag, 64))
 		return res
+	}
+	if v.Prefix != "" && !semver.PrefixNamesRepo(v.Prefix, r.Repo) && cfg.host.Clone != "" {
+		if err := checkOtherPrefix(ctx, cfg.host, r.Owner, r.Repo, info.Tag, v.Prefix); err != nil {
+			res.err = err
+			return res
+		}
 	}
 
 	// Upstream ships its own toy.toml: the right entry only says where to look. The
@@ -294,6 +302,32 @@ func genOne(ctx context.Context, cfg genConfig, idx *index.Index, line string) g
 		Toyfile: string(data),
 	}
 	return res
+}
+
+// checkOtherPrefix checks a release tag whose prefix is not the repository's name
+// (dnote/dnote releasing cli-v0.19.0). Max([tag]) above accepted it because, shown
+// one tag, it saw one prefix. On the real tag list the client only picks that series
+// when the repository has no bare semver tags, no repo-named tags, and no second
+// prefix -- dnote still has bare v0.6.2 tags from 2019, so the client quietly
+// installed a seven-year-old release on Linux and 404'd on darwin/arm64.
+func checkOtherPrefix(ctx context.Context, h host.Host, owner, repo, tag, prefix string) error {
+	tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	tags, err := host.Tags(tctx, h.CloneURL(owner, repo))
+	if err != nil {
+		return fmt.Errorf("checking %s's git tags for prefixed release %q: %w", owner+"/"+repo, tomlSafe(tag, 64), err)
+	}
+	picked, err := semver.Max(tags, false, repo)
+	if err != nil {
+		return fmt.Errorf("the latest release is tagged %q, which the client will not pick from git tags: %w",
+			tomlSafe(tag, 64), err)
+	}
+	if picked.Prefix != prefix {
+		return fmt.Errorf("the latest release is tagged %q (prefix %q, not the repository name), "+
+			"while `git ls-remote --tags` makes the client pick %q instead",
+			tomlSafe(tag, 64), tomlSafe(prefix, 32), tomlSafe(picked.Raw, 64))
+	}
+	return nil
 }
 
 // upstreamToyfile reads the toy.toml upstream ships at tag, through the same raw-URL
