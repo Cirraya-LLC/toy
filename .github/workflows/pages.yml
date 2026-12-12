@@ -17,8 +17,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deploy at a time, and never cancel one halfway: a half-finished deploy is worse
 # than a late one.
@@ -27,11 +25,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Build and deploy are separate jobs rather than back-to-back steps in one job:
+  # calling deploy-pages milliseconds after upload-pages-artifact occasionally hit
+  # GitHub's artifact metadata propagation window ("Found 0 artifact(s)", leaving
+  # toy.cirraya.com behind main until someone noticed).
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
 
@@ -53,5 +54,63 @@ jobs:
         with:
           path: _site
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+  # A failed deploy leaves https://toy.cirraya.com/index.json behind main silently;
+  # open an issue (or comment on the existing one) so it does not sit unnoticed.
+  report:
+    needs: [build, deploy]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: open an issue, or comment on the existing one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}   # with this, no checkout is needed just to orient gh
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="pages deploy failed ($(date -u +%F))"
+          body=$(printf 'Deploying the site and public index to https://toy.cirraya.com failed, so the live `/index.json` may be behind `main`.\n\nRun: %s\n\nRe-run with `gh workflow run pages.yml` once the cause is clear (or if it was a transient GitHub Pages/Actions error).\n' "$RUN_URL")
+          existing="$(gh issue list --state open --limit 100 --json number,title \
+                      --jq '[.[] | select(.title | startswith("pages deploy failed"))] | sort_by(.number) | .[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+
+  # A green deploy closes any open deploy-failure issue so an open issue always means
+  # the live site is currently behind main.
+  resolved:
+    needs: [build, deploy]
+    if: success()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: close the open pages-deploy issue, if any
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          for n in $(gh issue list --state open --limit 100 --json number,title \
+                       --jq '.[] | select(.title | startswith("pages deploy failed")) | .number'); do
+            gh issue close "$n" --comment "Site deploy succeeded: $RUN_URL"
+          done
