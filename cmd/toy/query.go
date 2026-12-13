@@ -339,12 +339,16 @@ const jsonFormatVersion = 1
 // itself: a field added to the index later must not automatically appear in an
 // output format we have promised.
 type qrySearchHit struct {
-	ID     string   `json:"id"`
-	Source string   `json:"source"`
-	Desc   string   `json:"desc,omitempty"`
-	Tags   []string `json:"tags,omitempty"`
-	Index  string   `json:"index"`
-	Score  int      `json:"score"`
+	Commands   []string `json:"commands,omitempty"`
+	Platforms  []string `json:"platforms,omitempty"`
+	Categories []string `json:"categories,omitempty"`
+	Script     bool     `json:"script,omitempty"`
+	ID         string   `json:"id"`
+	Source     string   `json:"source"`
+	Desc       string   `json:"desc,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+	Index      string   `json:"index"`
+	Score      int      `json:"score"`
 	// HasKey only says the index entry carries a well-formed ed25519 public key. IT
 	// IS NOT "SIGNED": search does not have that version's toy.toml (getting it would
 	// take one network request per result), so it cannot verify a single signature.
@@ -360,9 +364,14 @@ type qrySearchHit struct {
 
 func runSearch(ctx context.Context, args []string) error {
 	fs := qryFlags("search")
+	var filter catalogFilter
+	filter.flags(fs)
 	limit := fs.Int("limit", qrySearchLimit, "how many results to show")
 	asJSON := fs.Bool("json", false, "machine-readable output on stdout")
 	if err := insParseFlags(fs, args); err != nil {
+		return err
+	}
+	if err := filter.validate(); err != nil {
 		return err
 	}
 	query := strings.TrimSpace(strings.Join(fs.Args(), " "))
@@ -400,10 +409,13 @@ func runSearch(ctx context.Context, args []string) error {
 	}
 	installed := qryInstalledIndex(ms)
 
-	results := index.Search(idxs, query, *limit)
+	results := filter.filter(index.Search(idxs, query, 0))
+	results = results[:min(len(results), *limit)]
 	hits := make([]qrySearchHit, 0, len(results))
 	for _, r := range results {
 		h := qrySearchHit{
+			Commands: r.Facts.Commands, Platforms: r.Facts.Platforms,
+			Categories: r.Facts.Categories, Script: r.Facts.Script,
 			ID:     r.Entry.ID,
 			Source: r.Entry.Source,
 			Desc:   r.Entry.Desc,
@@ -442,7 +454,7 @@ func runSearch(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	rows := [][]string{{"PACKAGE", "STATUS", "INDEX", "DESCRIPTION"}}
+	rows := [][]string{{"COMMAND", "PACKAGE", "STATUS", "INDEX", "DESCRIPTION"}}
 	for _, h := range hits {
 		state := "—"
 		if h.Installed {
@@ -451,9 +463,9 @@ func runSearch(ctx context.Context, args []string) error {
 				state += " " + h.InstalledVersion
 			}
 		}
-		rows = append(rows, []string{h.ID, state, h.Index, qryTrunc(h.Desc, qryDescWidth)})
+		rows = append(rows, []string{qryOr(strings.Join(h.Commands, ", "), "—"), h.ID, state, h.Index, qryTrunc(h.Desc, qryDescWidth)})
 	}
-	qryTable(rows, 48, 20, qryCellWidth, 0)
+	qryTable(rows, 24, 48, 20, qryCellWidth, 0)
 	ui.Info("")
 	if len(hits) == *limit {
 		ui.Info("Showing %d (raise it with --limit). `toy info <package>` for details.", len(hits))
@@ -546,24 +558,10 @@ func runInfo(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := ref.Parse(args[0])
+	ctx = withIndexes(ctx, st, cfg)
+	r, err := cliRef(ctx, st, cfg, args[0], true, !*asJSON)
 	if err != nil {
-		// `toy list` and `toy uninstall` both accept the short installed name
-		// (tinyserve) while info only accepts a ref — so the name you just read in
-		// the list reports "missing slash" in this one subcommand, and the same
-		// string means two different things inside the same CLI. For an installed
-		// package we already hold its id; there is no reason to make the user spell
-		// it out again. If it is not installed, hand back the original parse error:
-		// at that point it really is a malformed ref, not an installed package.
-		m, ferr := st.FindByName(args[0])
-		if ferr != nil {
-			return err
-		}
-		r2, perr := ref.Parse(m.ID)
-		if perr != nil {
-			return err
-		}
-		r = r2
+		return err
 	}
 	res, err := resolve(ctx, st, cfg, r)
 	if err != nil {

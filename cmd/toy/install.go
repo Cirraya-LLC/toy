@@ -63,7 +63,12 @@ func runInstall(ctx context.Context, args []string) error {
 		return errUsage
 	}
 
-	r, err := ref.Parse(fs.Arg(0))
+	st, cfg, err := openStore()
+	if err != nil {
+		return err
+	}
+	ctx = withIndexes(ctx, st, cfg)
+	r, err := cliRef(ctx, st, cfg, fs.Arg(0), false, true)
 	if err != nil {
 		return err
 	}
@@ -89,10 +94,6 @@ func runInstall(ctx context.Context, args []string) error {
 		r.Version = probe.Version
 	}
 
-	st, cfg, err := openStore()
-	if err != nil {
-		return err
-	}
 	res, err := resolve(ctx, st, cfg, r)
 	if err != nil {
 		return err

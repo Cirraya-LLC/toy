@@ -1,0 +1,10 @@
+{
+  "ai": ["ai", "llm", "llms", "gpt", "claude", "openai", "chatgpt", "mcp", "ollama", "copilot", "agentic"],
+  "data": ["json", "yaml", "csv", "sql", "data", "database", "databases", "sqlite", "postgresql", "xml", "toml", "mongodb", "redis"],
+  "dev": ["git", "github", "development", "developers", "developer", "code", "docker", "build", "compiler", "debugger", "kubernetes", "k8s", "testing", "lint", "golang", "programming", "package", "formatter"],
+  "files": ["file", "files", "filesystem", "directory", "directories", "disk", "backup", "backups", "search", "finder", "grep", "compression", "archive", "archives", "folders"],
+  "media": ["media", "video", "image", "images", "audio", "music", "spotify", "youtube", "player", "podcast", "png", "jpeg"],
+  "network": ["network", "networking", "http", "https", "dns", "tcp", "udp", "proxy", "ssh", "web", "download", "downloader", "bandwidth", "tunnel", "ping", "url", "urls", "api"],
+  "system": ["process", "processes", "memory", "cpu", "monitor", "monitoring", "performance", "system", "resources", "hardware", "benchmark", "logs", "metrics", "gpu", "profiling"],
+  "terminal": ["terminal", "shell", "prompt", "tmux", "tui", "console", "zsh", "bash", "fish", "terminalemulator"]
+}
