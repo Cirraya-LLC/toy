@@ -268,6 +268,7 @@ type Manifest struct {
 // description lets rollback work when a tag disappears or packaging changes.
 // No executable paths or download URLs are taken from this receipt.
 type Release struct {
+	Platform     string            `toml:"platform,omitempty"`
 	Tag          string            `toml:"tag"`
 	Toyfile      string            `toml:"toyfile,omitempty"`
 	Inline       bool              `toml:"inline,omitempty"`

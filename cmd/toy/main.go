@@ -56,7 +56,7 @@ var errUsage = errors.New("usage")
 func commands() []command {
 	return []command{
 		{"init", "[--dist ./dist] [--name x] [--version v] [--force] [dir]", "write a toy.toml from the asset names in dist", runInit},
-		{"install", "[--reinstall] [--force] [--version v] <ref>", "install a package", runInstall},
+		{"install", "[--jobs n] [--reinstall] [--force] [--version v] <ref>...", "install one or more packages", runInstall},
 		{"uninstall", "<name>", "remove an installed package", runUninstall},
 		{"versions", "[--json] [--pre] [--limit n] <ref>", "list version tags in this project's release family", runVersions},
 		{"pin", "<name>", "hold the installed version", runPin},
@@ -64,6 +64,8 @@ func commands() []command {
 		{"rollback", "<name>", "restore the previous installed version", runRollback},
 		{"outdated", "[--jobs n] [--json] [name]", "preview available updates", runOutdated},
 		{"update", "[--dry-run] [--jobs n] [--json] [name]", "upgrade installed packages", runUpdate},
+		{"export", "[--output path] [--skip-urls]", "save a portable package list with versions, pins and checksums", runExport},
+		{"import", "[--dry-run] [--jobs n] [--json] <file|->", "restore a package list using this machine's configuration", runImport},
 		{"list", "[--json]", "list what is installed", runList},
 		{"search", "[--platform key] [--category name] [--limit n] [--json] <query>", "search the indexes for a tool", runSearch},
 		{"explore", "[--platform key] [--category name] [--collection name] [--plain] [--json] [--limit n] [query]", "browse packages, then confirm an install", runExplore},

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Cirraya-LLC/toy/internal/host"
 	"github.com/Cirraya-LLC/toy/internal/index"
+	"github.com/Cirraya-LLC/toy/internal/platform"
 	"github.com/Cirraya-LLC/toy/internal/ref"
 	"github.com/Cirraya-LLC/toy/internal/semver"
 	"github.com/Cirraya-LLC/toy/internal/store"
@@ -156,7 +157,7 @@ func saveRelease(m *store.Manifest, old *store.Manifest, res *resolved, items []
 		return
 	}
 	current := &store.Release{
-		Tag: m.Tag, Toyfile: string(res.Raw), Inline: res.Toyfile.Origin == toyfile.OriginIndex,
+		Platform: platform.Candidates()[0], Tag: m.Tag, Toyfile: string(res.Raw), Inline: res.Toyfile.Origin == toyfile.OriginIndex,
 		Index: res.IndexName, IndexID: m.IndexID, Hashes: map[string]string{},
 	}
 	if res.Entry != nil && res.Signer != "" {
