@@ -240,13 +240,15 @@ func qryLookupInstalled(idx map[string]store.Manifest, keys ...string) (store.Ma
 // format we have promised, and the manifest holds things (pkg_dir, the symlink
 // paths) that are this machine's business and not a script's.
 type qryInstalled struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	Source  string `json:"source"`
-	Trust   string `json:"trust"`
-	Signer  string `json:"signer,omitempty"`
-	SHA256  string `json:"sha256,omitempty"`
+	Pinned   bool   `json:"pinned"`
+	Previous string `json:"previous,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Source   string `json:"source"`
+	Trust    string `json:"trust"`
+	Signer   string `json:"signer,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
 }
 
 func runList(ctx context.Context, args []string) error {
@@ -273,7 +275,12 @@ func runList(ctx context.Context, args []string) error {
 			if name == "" {
 				name = m.Repo
 			}
+			prev := ""
+			if m.Previous != nil {
+				prev = m.Previous.Tag
+			}
 			out = append(out, qryInstalled{
+				Pinned: m.Pinned, Previous: prev,
 				ID: m.ID, Name: name, Version: m.Version, Source: m.ID,
 				Trust: m.Trust, Signer: m.Signer, SHA256: m.SHA256,
 			})
@@ -311,6 +318,9 @@ func runList(ctx context.Context, args []string) error {
 			// clear about that), and inventing one would be a lie.
 			version = "—"
 		}
+		if m.Pinned {
+			version += " (pinned)"
+		}
 		source := m.ID
 		if source == "" {
 			source = m.Source
@@ -318,7 +328,7 @@ func runList(ctx context.Context, args []string) error {
 		rows = append(rows, []string{qryTrustLabel(m.Trust, m.Signer), name, version, source})
 	}
 	// The trust cell has to fit a full fingerprint, so its cap is wider than the rest.
-	qryTable(rows, 48, qryCellWidth, 16, 0)
+	qryTable(rows, 48, qryCellWidth, 32, 0)
 	ui.Info("")
 	ui.Info("%d installed. `toy info <ref>` for details, `toy update` to upgrade.", len(ms))
 	return nil

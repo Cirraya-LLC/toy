@@ -259,6 +259,24 @@ type Manifest struct {
 	PkgDir      string   `toml:"pkg_dir"`
 	Links       []string `toml:"links"`        // absolute paths of the symlinks we created
 	InstalledAt string   `toml:"installed_at"` // RFC3339
+	Pinned      bool     `toml:"pinned,omitempty"`
+	Current     *Release `toml:"current,omitempty"`
+	Previous    *Release `toml:"previous,omitempty"`
+}
+
+// Release is the receipt for one exact installation. Keeping the original
+// description lets rollback work when a tag disappears or packaging changes.
+// No executable paths or download URLs are taken from this receipt.
+type Release struct {
+	Tag          string            `toml:"tag"`
+	Toyfile      string            `toml:"toyfile,omitempty"`
+	Inline       bool              `toml:"inline,omitempty"`
+	Index        string            `toml:"index,omitempty"`
+	IndexID      string            `toml:"index_id,omitempty"`
+	Key          string            `toml:"key,omitempty"`
+	Signature    string            `toml:"signature,omitempty"`
+	Hashes       map[string]string `toml:"hashes,omitempty"`
+	LegacySHA256 string            `toml:"legacy_sha256,omitempty"`
 }
 
 // manifestPath turns an id into one filename under installed/.
@@ -483,7 +501,7 @@ func (s *Store) FindByName(name string) (Manifest, error) {
 
 // manifestMatches: package name, repo name, or the basename of any symlink it created.
 func manifestMatches(m Manifest, name string) bool {
-	if m.Name == name || m.Repo == name {
+	if m.Name == name || m.Repo == name || m.IndexID == name {
 		return true
 	}
 	for _, l := range m.Links {
@@ -812,6 +830,17 @@ func (s *Store) CacheEntries() ([]CacheEntry, error) {
 		if m.SHA256 != "" {
 			used[strings.ToLower(m.SHA256)] = true
 		}
+		for _, r := range []*Release{m.Current, m.Previous} {
+			if r == nil {
+				continue
+			}
+			for _, digest := range r.Hashes {
+				used[strings.ToLower(digest)] = true
+			}
+			if r.LegacySHA256 != "" {
+				used[strings.ToLower(r.LegacySHA256)] = true
+			}
+		}
 	}
 	des, err := os.ReadDir(s.CacheDir())
 	if errors.Is(err, os.ErrNotExist) {
@@ -912,4 +941,11 @@ func (s *Store) WithPackageLock(id string, fn func() error) error {
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return fn()
+}
+
+// WithActivationLock protects the shared command namespace. Package locks
+// cover staging and downloads, which can run concurrently for distinct IDs.
+// Acquire this last and release it before doing any further network I/O.
+func (s *Store) WithActivationLock(fn func() error) error {
+	return s.WithPackageLock(":activation:", fn)
 }
