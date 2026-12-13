@@ -206,7 +206,7 @@ func TestInlineToyfileNeverReachesSignedTrust(t *testing.T) {
 	}
 	res := &resolved{Toyfile: tf, Raw: raw, Trust: store.TrustIndexed}
 	e := index.Entry{ID: id, Source: source, Toyfile: string(raw),
-		Key: hex.EncodeToString(kp.Public), Sig: sign.Sign(kp.Private, autSignMessage(id, source, raw))}
+		Key: hex.EncodeToString(kp.Public), Sig: sign.Sign(kp.Private, sign.EntryMessage(id, source, raw))}
 
 	rsvApplySignature("local", e, res)
 	if res.Trust != store.TrustIndexed {

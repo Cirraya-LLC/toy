@@ -46,6 +46,7 @@ var errUsage = errors.New("usage")
 
 var usageLines = []string{
 	"Usage: toy-index gen --repos <file> [--out index/toy-index.json] [--update] [--probe] [--token <token>]",
+	"       toy-index propose --kind submit|claim --out <candidate.json> [--probe] [--results linux.tsv,macos.tsv] owner/repo",
 	"       toy-index discover --out <file> [--review <file>] [--topics a,b] [--lists owner/repo,...] [--min-stars 1000]",
 	"                          [--pushed-within 730] [--max 50] [--index index/toy-index.json]",
 	"       toy-index merge --from <generated.json> --results <tsv>[,<tsv>...] [--into index/toy-index.json]",
@@ -108,6 +109,8 @@ func run(ctx context.Context, args []string) error {
 		return errUsage
 	}
 	switch args[0] {
+	case "propose":
+		return runPropose(ctx, args[1:])
 	case "gen":
 		return runGen(ctx, args[1:])
 	case "discover":

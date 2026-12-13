@@ -40,6 +40,7 @@ type genConfig struct {
 // genResult is how one repo ended up. Three ways: an entry, a deliberate skip, a failure.
 type genResult struct {
 	id      string
+	tag     string // upstream release used to prepare the entry
 	entry   index.Entry
 	pack    pack
 	skip    string   // non-empty = deliberately skipped (already in the index, would downgrade, ...)
@@ -185,6 +186,7 @@ func genOne(ctx context.Context, cfg genConfig, idx *index.Index, line string) g
 		res.err = err
 		return res
 	}
+	res.tag = info.Tag
 	if info.License, err = decideLicence(res.id, info.License, info.LicState, cfg.lists.reviewed); err != nil {
 		res.err = err
 		return res

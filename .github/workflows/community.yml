@@ -1,0 +1,173 @@
+name: community
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    if: >-
+      !github.event.issue.pull_request && github.event.issue.state == 'open' &&
+      (startsWith(github.event.issue.title, 'toy submit:') || startsWith(github.event.issue.title, 'toy claim:')) &&
+      (github.event_name == 'issues' || startsWith(github.event.comment.body, '/toy review '))
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.form.outputs.package }}
+      kind: ${{ steps.form.outputs.kind }}
+      review: ${{ steps.form.outputs.review }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: require a maintainer to request execution
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.event.comment.user.login }}
+        run: |
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .permission)
+          case "$permission" in admin|maintain|write) ;; *) exit 1 ;; esac
+      - id: form
+        run: python3 scripts/community.py
+
+  # A new public issue only checks release metadata and the upstream files.
+  # Probing archives and running tools require a separate maintainer comment.
+  prepare:
+    needs: request
+    if: needs.request.outputs.package != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      candidate: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: validate licence, listing policy, artifacts and any ownership proof
+        env:
+          PACKAGE: ${{ needs.request.outputs.package }}
+          KIND: ${{ needs.request.outputs.kind }}
+          REVIEW: ${{ needs.request.outputs.review }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$REVIEW" == yes ]]; then flags+=(--probe); fi
+          go run ./cmd/toy-index propose --kind "$KIND" --out out/candidate.json "${flags[@]}" "$PACKAGE"
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: candidate
+          path: out/candidate.json
+          if-no-files-found: error
+          retention-days: 7
+
+  check:
+    needs: [request, prepare]
+    if: needs.request.outputs.review == 'yes'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.candidate }}
+          path: input
+          merge-multiple: true
+      - name: install, launch and uninstall on a disposable runner
+        run: bash scripts/index-check.sh --index input/candidate.json --results results.tsv
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verdict-${{ matrix.os }}
+          path: results.tsv
+          if-no-files-found: error
+          retention-days: 7
+
+  review:
+    needs: [request, prepare, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Use the exact artifact produced before execution. The test jobs only
+      # supply one verdict each. No tool from the submitted repo runs here.
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.candidate }}
+          path: input
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: verdict-*
+          path: verdicts
+      - name: propose the checked change for human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ needs.request.outputs.kind }}
+          PACKAGE: ${{ needs.request.outputs.package }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          go run ./cmd/toy-index propose --kind "$KIND" --out input/candidate.json \
+            --results verdicts/verdict-ubuntu-latest/results.tsv,verdicts/verdict-macos-latest/results.tsv "$PACKAGE"
+          if git diff --quiet -- index/toy-index.json; then echo "Listing is already current."; exit 0; fi
+          branch="index/community-$ISSUE-$GITHUB_RUN_ID"
+          git config user.name Cirraya
+          git config user.email tech@cirraya.com
+          git switch -c "$branch"
+          git add -- index/toy-index.json
+          git commit -m "index: community $KIND for $PACKAGE"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "index: $KIND $PACKAGE" \
+            --body "Closes #$ISSUE. Review origin, licence, command names and any signing key before merging. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID for both platform checks."
+
+  feedback:
+    needs: [request, prepare, check, review]
+    if: "!cancelled() && needs.request.result == 'success' && needs.request.outputs.package != ''"
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          PACKAGE: ${{ needs.request.outputs.package }}
+          PREPARED: ${{ needs.prepare.result }}
+          REVIEW: ${{ needs.request.outputs.review }}
+          PR: ${{ needs.review.result }}
+        run: |
+          if [[ "$PREPARED" != success ]]; then
+            message="Could not prepare $PACKAGE. See the licence, release and ownership checks below."
+          elif [[ "$REVIEW" == no ]]; then
+            message="Metadata checked for $PACKAGE. After inspecting upstream, a maintainer can request Linux and macOS tests by commenting \`/toy review $PACKAGE\`."
+          elif [[ "$PR" == success ]]; then
+            message="Checks completed for $PACKAGE. Any change goes through a separate pull request for human review."
+          else
+            message="The proposed change for $PACKAGE needs attention. Check both runner results before resubmitting."
+          fi
+          gh issue comment "$ISSUE" --body "$message $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

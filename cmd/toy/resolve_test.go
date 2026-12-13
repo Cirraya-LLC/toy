@@ -96,7 +96,7 @@ func TestRsvApplySignatureOnlyTrustsAVerifiedSignature(t *testing.T) {
 	const id, source = "Derrity/tinyserve", "github:Derrity/tinyserve"
 	raw := []byte("name = \"tinyserve\"\n")
 	pub := hex.EncodeToString(kp.Public)
-	good := sign.Sign(kp.Private, autSignMessage(id, source, raw))
+	good := sign.Sign(kp.Private, sign.EntryMessage(id, source, raw))
 
 	other, err := sign.Generate()
 	if err != nil {

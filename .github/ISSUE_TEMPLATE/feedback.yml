@@ -1,0 +1,18 @@
+name: Recommend a tool
+description: Share how you use an indexed tool or suggest a maintainer pick.
+title: "recommend: "
+body:
+  - type: input
+    id: package
+    attributes:
+      label: Package
+      placeholder: owner/repo
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: What worked well?
+      description: Describe a real task, the platform and the version. Leave out secrets and private data.
+    validations:
+      required: true

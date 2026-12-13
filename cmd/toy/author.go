@@ -61,29 +61,6 @@ func runKeygen(ctx context.Context, args []string) error {
 	return nil
 }
 
-// autSignMessage is the byte string an author's signature covers. THIS DEFINITION IS
-// FROZEN AND MUST NOT CHANGE:
-//
-//	id + "\n" + source + "\n" + the verbatim bytes of toy.toml
-//
-// Change one byte and every signature already out there stops verifying on the same
-// day, while what the user sees is "the signature does not verify" — a sentence that
-// reads like the author's private key leaked, not like we changed a format. The only
-// way to ever redefine it is a new, versioned field, with both kinds of signature
-// coexisting for a while.
-//
-// Verbatim bytes rather than the parsed Toyfile: a signature has to cover "the file
-// the user actually downloads", and re-serializing hands out a chance to compute one
-// signature that is valid over two different texts.
-func autSignMessage(id, source string, toyTOML []byte) []byte {
-	msg := make([]byte, 0, len(id)+len(source)+len(toyTOML)+2)
-	msg = append(msg, id...)
-	msg = append(msg, '\n')
-	msg = append(msg, source...)
-	msg = append(msg, '\n')
-	return append(msg, toyTOML...)
-}
-
 // runPublish reads the toy.toml in a directory, validates it, signs it with the local
 // private key, and prints an entry that can be pasted straight into an index JSON.
 // It goes nowhere online and commits nothing — a v1 index is a local file, and
@@ -170,7 +147,7 @@ func runPublish(ctx context.Context, args []string) error {
 		// a normal release. So it gets stripped here.
 		//
 		// The stripping has to happen BEFORE signing: what is signed is the verbatim
-		// text that goes inline (autSignMessage).
+		// text that goes inline (sign.EntryMessage).
 		// (Your own repository is unaffected: there the toy.toml ships on the same
 		// tag as the assets, so the hashes are correct and belong there. Only an
 		// entry written on somebody else's behalf must not keep them.)
@@ -181,7 +158,7 @@ func runPublish(ctx context.Context, args []string) error {
 			ui.Info("next release would hand everyone a checksum mismatch. First installs are still pinned by TOFU.")
 		}
 		// Verbatim text goes into the entry: what the client verifies the signature
-		// against is exactly this text (autSignMessage), and re-serializing means a
+		// against is exactly this text (sign.EntryMessage), and re-serializing means a
 		// different piece of text (same reasoning as the comment in rsvGetToyfile).
 		entry.Toyfile = string(raw)
 		ui.Warn("This is an INLINE entry: you are writing packaging instructions for %s, which is not your repository.", entry.Source)
@@ -201,7 +178,7 @@ func runPublish(ctx context.Context, args []string) error {
 		return err
 	default:
 		entry.Key = hex.EncodeToString(kp.Public)
-		entry.Sig = sign.Sign(kp.Private, autSignMessage(entry.ID, entry.Source, raw))
+		entry.Sig = sign.Sign(kp.Private, sign.EntryMessage(entry.ID, entry.Source, raw))
 		ui.Info("Signed with %s (the signature covers id + source + the verbatim bytes of this toy.toml)", sign.Fingerprint(kp.Public))
 		if *inline {
 			// The inline level never reaches "✓ signed" (rule 2): the signer is

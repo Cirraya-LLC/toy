@@ -264,7 +264,7 @@ def detail(p, t):
         ("good", ISSUES + urlencode({"template": "feedback.yml", "package": name, "title": "recommend: "+name})),
         ("bad", ISSUES + urlencode({"template": "stale-entry.yml", "package": name, "title": "stale entry: "+name})),
         ("claim", ISSUES + urlencode({"template": "claim.yml", "package": name, "title": "toy claim: "+name})),
-        ("report", FORGE + "/security/advisories/new"),
+        ("report", FORGE + "/blob/main/SECURITY.md#6-reporting-a-vulnerability"),
         ("delist", ISSUES + urlencode({"template": "delist.yml", "package": name, "title": "delist: "+name})),
     ]
     table, caption = checks(f, t)

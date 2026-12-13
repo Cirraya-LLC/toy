@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # PRs need to diff against base
+          persist-credentials: false
 
       - uses: actions/setup-go@v7
         with:
@@ -69,7 +70,8 @@ jobs:
         if: github.event_name == 'pull_request' && steps.only.outputs.skip != '1'
         env:
           GITHUB_TOKEN: ${{ github.token }}   # see the note on the step below
-        run: bash scripts/index-check.sh --only "${{ steps.only.outputs.ids }}"
+          IDS: ${{ steps.only.outputs.ids }}
+        run: bash scripts/index-check.sh --only "$IDS"
 
       - name: index-check (everything)
         if: github.event_name != 'pull_request'
@@ -102,7 +104,8 @@ jobs:
         if: github.event_name == 'pull_request' && steps.only.outputs.skip != '1'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash scripts/index-urls.sh --only "${{ steps.only.outputs.ids }}"
+          IDS: ${{ steps.only.outputs.ids }}
+        run: bash scripts/index-urls.sh --only "$IDS"
 
       - name: index-urls (everything)
         if: "!cancelled() && github.event_name != 'pull_request'"
@@ -213,7 +216,8 @@ jobs:
   # same way a discovery batch is. Every other failure stays on the issue for a person.
   dead:
     needs: check
-    if: always() && github.event_name != 'pull_request'
+    # Re-running a manual health check must never count as another day.
+    if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 120   # most of it is waiting for the PR's own required checks
     permissions:

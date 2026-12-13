@@ -42,7 +42,7 @@ type resolved struct {
 	// latest-release page is only believed when it names one of them.
 	Tags    []string
 	Toyfile *toyfile.Toyfile
-	Raw     []byte       // the verbatim bytes of toy.toml — what the author's signature covers (see autSignMessage)
+	Raw     []byte       // the verbatim bytes of toy.toml — what the author's signature covers (see sign.EntryMessage)
 	Entry   *index.Entry // set only when this came through an index, nil otherwise
 	// IndexName is which index this record came from. A signature is vouched for by
 	// that index and nothing else (whoever can edit that JSON can swap the public
@@ -471,7 +471,7 @@ func rsvGetToyfile(ctx context.Context, url, where string) (*toyfile.Toyfile, []
 	}
 	// Keep the verbatim bytes: what the author signed is "the file the user actually
 	// downloads", and re-serializing it means verifying against a different piece of
-	// text (see the comment on autSignMessage).
+	// text (see the comment on sign.EntryMessage).
 	return tf, data, nil
 }
 
@@ -575,7 +575,7 @@ func rsvShowTags(tags []string) string {
 // A key on its own means nothing: an index is a JSON file anyone can fork and anyone
 // can open a PR against, and copying somebody's public key into an entry costs
 // nothing. WHAT GETS VERIFIED IS THE SIGNATURE: the author signed id + source + the
-// verbatim bytes of this toy.toml (autSignMessage), so the signature pins who,
+// verbatim bytes of this toy.toml (sign.EntryMessage), so the signature pins who,
 // where it points, and what gets installed all at once — swap any one of them and it
 // no longer verifies.
 //
@@ -596,7 +596,7 @@ func rsvApplySignature(idxName string, e index.Entry, res *resolved) {
 		ui.Warn("%s in index %s carries an author public key but no signature — a key that has signed nothing "+
 			"proves nothing, so this counts as unsigned (one run of `toy publish` by the author adds the sig)", e.ID, idxName)
 	default:
-		if err := sign.Verify(key, autSignMessage(e.ID, e.Source, res.Raw), strings.TrimSpace(e.Sig)); err != nil {
+		if err := sign.Verify(key, sign.EntryMessage(e.ID, e.Source, res.Raw), strings.TrimSpace(e.Sig)); err != nil {
 			ui.Warn("the signature on %s in index %s does not verify against this version of toy.toml (%v), "+
 				"treating it as unsigned — either the author edited toy.toml without re-running `toy publish`, "+
 				"or somebody altered this index record", e.ID, idxName, err)

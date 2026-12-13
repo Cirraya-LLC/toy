@@ -47,7 +47,7 @@ func TestAuditAnyoneCanSignSomeoneElsesEntry(t *testing.T) {
 		Source: "github:Derrity/tinyserve",
 		Key:    hex.EncodeToString(attacker.Public),
 	}
-	e.Sig = sign.Sign(attacker.Private, autSignMessage(e.ID, e.Source, []byte(sgnTOML)))
+	e.Sig = sign.Sign(attacker.Private, sign.EntryMessage(e.ID, e.Source, []byte(sgnTOML)))
 
 	res := insTestResolved(t, e.Source, "v1.0.0")
 	res.Raw = []byte(sgnTOML)
@@ -106,7 +106,7 @@ func TestAuditChangingSourceRotatesTheKeyPinIdentity(t *testing.T) {
 	// The index entry is edited: same id, source repointed at the attacker's
 	// repo, key and sig now the attacker's too.
 	e := index.Entry{ID: "Derrity/tinyserve", Source: "github:evil/tinyserve", Key: attackerKey}
-	e.Sig = sign.Sign(attacker.Private, autSignMessage(e.ID, e.Source, []byte(sgnTOML)))
+	e.Sig = sign.Sign(attacker.Private, sign.EntryMessage(e.ID, e.Source, []byte(sgnTOML)))
 	next := insTestResolved(t, e.Source, "v9.9.9")
 	next.Raw = []byte(sgnTOML)
 	next.Entry = &e
@@ -159,7 +159,7 @@ func TestAuditSearchJSONCallsAnythingWithAKeySigned(t *testing.T) {
 
 	// Confirm the sig really does not verify, so we are not testing something else.
 	if err := sign.Verify(hex.EncodeToString(bogus.Public),
-		autSignMessage(idx.Packages[0].ID, idx.Packages[0].Source, []byte(sgnTOML)), "AAAA"); err == nil {
+		sign.EntryMessage(idx.Packages[0].ID, idx.Packages[0].Source, []byte(sgnTOML)), "AAAA"); err == nil {
 		t.Fatal("this signature must not verify")
 	}
 
@@ -292,7 +292,7 @@ func sgnSignedIndexPath(t *testing.T, home string) string {
 }
 
 // sgnWriteSignedIndex writes one SIGNED index entry. What gets signed is
-// exactly the three parts autSignMessage joins.
+// exactly the three parts sign.EntryMessage joins.
 func sgnWriteSignedIndex(t *testing.T, path, id, source string, raw []byte, kp sign.KeyPair) {
 	t.Helper()
 	e := index.Entry{
@@ -300,7 +300,7 @@ func sgnWriteSignedIndex(t *testing.T, path, id, source string, raw []byte, kp s
 		Source: source,
 		Desc:   "d",
 		Key:    hex.EncodeToString(kp.Public),
-		Sig:    sign.Sign(kp.Private, autSignMessage(id, source, raw)),
+		Sig:    sign.Sign(kp.Private, sign.EntryMessage(id, source, raw)),
 	}
 	b, err := json.Marshal(index.Index{Version: 1, Packages: []index.Entry{e}})
 	if err != nil {
