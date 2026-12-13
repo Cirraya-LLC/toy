@@ -56,32 +56,83 @@ func runInstall(ctx context.Context, args []string) error {
 	reinstall := fs.Bool("reinstall", false, "install this same version again (waives no safety check)")
 	force := fs.Bool("force", false, "accept what a safety check reports: checksum changed / author key changed / command name shadowing / trust downgrade / source changed")
 	version := fs.String("version", "", "install this version instead of the highest tag")
+	jobs := fs.Int("jobs", defaultJobs, "concurrent package downloads (1-16)")
 	if err := insParseFlags(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() == 0 {
 		return errUsage
 	}
-
+	if fs.NArg() > 1 && (*version != "" || *force) {
+		return errors.New("--version and --force apply to one package at a time; use owner/repo@tag for each version in a batch")
+	}
+	for _, arg := range fs.Args() {
+		if strings.HasPrefix(arg, "-") {
+			return fmt.Errorf("put options before package names: %w", errUsage)
+		}
+	}
 	st, cfg, err := openStore()
 	if err != nil {
 		return err
 	}
 	ctx = withIndexes(ctx, st, cfg)
-	r, err := cliRef(ctx, st, cfg, fs.Arg(0), false, true)
+	plans, err := planInstalls(ctx, fs.NArg(), *jobs, func(ctx context.Context, i int) (ref.Ref, *resolved, error) {
+		r, err := cliRef(ctx, st, cfg, fs.Arg(i), false, fs.NArg() == 1)
+		if err != nil {
+			return r, nil, err
+		}
+		r, err = installVersion(r, *version)
+		if err != nil {
+			return r, nil, err
+		}
+		res, err := resolve(ctx, st, cfg, r)
+		return r, res, err
+	})
 	if err != nil {
 		return err
 	}
-	if v := strings.TrimSpace(*version); v != "" {
+	results, err := parallel(ctx, len(plans), *jobs, func(ctx context.Context, i int) error {
+		p := plans[i]
+		if p.err != nil {
+			return p.err
+		}
+		return installOne(ctx, st, cfg, p.ref, p.res, *reinstall, *force)
+	})
+	if err != nil {
+		return err
+	}
+	if len(results) == 1 {
+		return results[0]
+	}
+	failed := 0
+	for i, problem := range results {
+		if problem != nil {
+			failed++
+			label := fs.Arg(i)
+			if strings.Contains(label, "://") {
+				label = fmt.Sprintf("URL #%d", i+1)
+			}
+			ui.Error("%s: %v", label, problem)
+		}
+	}
+	ui.Info("%d ready, %d failed", len(results)-failed, failed)
+	if failed > 0 {
+		return fmt.Errorf("%d package(s) could not be installed", failed)
+	}
+	return nil
+}
+
+func installVersion(r ref.Ref, version string) (ref.Ref, error) {
+	if v := strings.TrimSpace(version); v != "" {
 		// The @version in the ref and --version mean the same thing. If both are
 		// given and they disagree, installing either one is a guess — make the
 		// user decide instead.
 		if r.Version != "" && r.Version != v {
-			return fmt.Errorf("%s says @%s but --version says %s. Those disagree, "+
+			return ref.Ref{}, fmt.Errorf("%s says @%s but --version says %s. Those disagree, "+
 				"and guessing which one you meant is not something toy will do — drop one and try again", r.Raw, r.Version, v)
 		}
 		if r.Kind == ref.KindURL {
-			return fmt.Errorf("--version means nothing for a plain URL: %s points straight at one toy.toml, "+
+			return ref.Ref{}, fmt.Errorf("--version means nothing for a plain URL: %s points straight at one toy.toml, "+
 				"so there are no tags to choose from. Use `toy install github:owner/repo@%s` instead", r.URL, v)
 		}
 		// The version gets pasted into the download URL and into the pkg directory
@@ -89,16 +140,14 @@ func runInstall(ctx context.Context, args []string) error {
 		// Borrowing ref.Parse here rather than copying its allowlist a second time.
 		probe, perr := ref.Parse("owner/repo@" + v)
 		if perr != nil {
-			return fmt.Errorf("--version %q will not do: %w", v, perr)
+			return ref.Ref{}, fmt.Errorf("--version %q will not do: %w", v, perr)
 		}
 		r.Version = probe.Version
 	}
+	return r, nil
+}
 
-	res, err := resolve(ctx, st, cfg, r)
-	if err != nil {
-		return err
-	}
-
+func installOne(ctx context.Context, st *store.Store, cfg store.Config, r ref.Ref, res *resolved, reinstall, force bool) error {
 	old, err := insExisting(st, res)
 	if err != nil {
 		return err
@@ -107,9 +156,9 @@ func runInstall(ctx context.Context, args []string) error {
 	// do it anyway". This shortcut is off the table when old.ID differs from what we
 	// just resolved — that means the source changed, and a matching tag is no proof
 	// it is the same thing.
-	if old != nil && old.ID == insPackageID(res) && !*reinstall && res.Tag != "" && old.Tag == res.Tag {
+	if old != nil && old.ID == insPackageID(res) && !reinstall && res.Tag != "" && old.Tag == res.Tag {
 		hint := "add --reinstall to install it again"
-		if *force {
+		if force {
 			// --force no longer triggers a reinstall as a side effect. Returning
 			// silently on a bare --force would leave the user believing whatever
 			// they meant to waive had already taken effect.
@@ -128,7 +177,7 @@ func runInstall(ctx context.Context, args []string) error {
 		ui.Warn("this is a downgrade: %s currently has %s, and %s is older. "+
 			"If you did not mean to go back a version, check whether upstream pulled the newer tag", old.Name, old.Tag, res.Tag)
 	}
-	if err := insPerformOrPrevious(ctx, st, cfg, r, res, old, *force); !errors.Is(err, insErrUpToDate) {
+	if err := insPerformOrPrevious(ctx, st, cfg, r, res, old, force); !errors.Is(err, insErrUpToDate) {
 		return err
 	}
 	return nil
@@ -264,7 +313,7 @@ func insPerform(ctx context.Context, st *store.Store, cfg store.Config, res *res
 			// no tag at all, which is exactly the case the first version of this
 			// check missed.
 			(res.Tag == "" || fresh.Tag == res.Tag)
-		if appeared {
+		if appeared && res.ExpectedHashes == nil && !res.Hold {
 			at := fresh.Tag
 			if at == "" {
 				at = fresh.Version
@@ -315,18 +364,8 @@ func insPerformLocked(ctx context.Context, st *store.Store, cfg store.Config, re
 	if err != nil {
 		return err
 	}
-	if res.ExpectedHashes != nil {
-		if len(items) != len(res.ExpectedHashes) {
-			return fmt.Errorf("the number of assets differs from the saved release")
-		}
-		for i := range items {
-			it := &items[i]
-			sum := res.ExpectedHashes[it.name]
-			if sum == "" || it.want != "" && !strings.EqualFold(sum, it.want) {
-				return fmt.Errorf("the saved checksum for %s disagrees with the release", it.name)
-			}
-			it.want = sum
-		}
+	if err := applyHashes(items, res.ExpectedHashes); err != nil {
+		return err
 	}
 	ring, err := sign.OpenRing(st.KnownDir())
 	if err != nil {
@@ -352,7 +391,7 @@ func insPerformLocked(ctx context.Context, st *store.Store, cfg store.Config, re
 			if errors.Is(err, fetch.ErrChecksum) {
 				// Iron law 4: a mismatch is always refused. fetch has already put
 				// the expected and actual values into the error.
-				return fmt.Errorf("checksum mismatch on %s: it does not match the sha256 declared in toy.toml, so nothing was installed: %w", it.asset, err)
+				return fmt.Errorf("checksum mismatch on %s: it does not match the expected sha256, so nothing was installed: %w", it.asset, err)
 			}
 			return err
 		}
@@ -366,7 +405,7 @@ func insPerformLocked(ctx context.Context, st *store.Store, cfg store.Config, re
 		if dl.Source != it.url && !dl.FromCache {
 			// The last segment of a mirror URL is the sha256 itself; no point
 			// repeating it.
-			ui.Info("%s: the original URL did not answer, so these bytes came from the mirror %s (sha256 checked, it matches what toy.toml declares)",
+			ui.Info("%s: the original URL did not answer, so these bytes came from the mirror %s (sha256 checked)",
 				it.name, dl.Source)
 		}
 
