@@ -21,13 +21,14 @@ make check      # gofmt, build, vet, test
 make e2e        # the offline end-to-end run
 ```
 
-`make check` needs nothing but Go. `make e2e` also wants `git` and `python3`, and
-it builds a fake forge on the local filesystem — it never touches the network and
-never touches your real `~/.toy`.
+`make check` runs formatting, build, vet, Go race tests, both offline CLI suites
+and `make site-check`. Use Go from `go.mod`, Bash, Git and Python 3.11 or later.
+Tests create isolated stores and local forges. The site check verifies every
+generated detail page in three languages and exercises keyboard input and
+terminal restoration with a pseudo-terminal.
 
-There are exactly two third-party dependencies, and adding a third needs a real
-argument. Most of what a package manager wants is already in the
-standard library; `compress/bzip2` and `crypto/ed25519` are both there.
+Keep dependencies small and justify them in the PR. The CLI uses TOML parsing,
+progress bars, terminal control and Unix polling.
 
 ---
 
@@ -74,6 +75,10 @@ someone removing it.
 
 ## Adding something to the index
 
+Use `toy submit github:owner/repo` to suggest a tool. Maintainers can claim a
+listing with `toy claim owner/repo` after publishing a signed proof. See
+[community review](index/README.md#community-review) for the approval steps.
+
 Most entries are **inline entries**: we write the packaging
 instructions for a repository that has no `toy.toml` of its own. That is how the
 index can be useful before anybody has adopted us, and it is also the part with
@@ -117,8 +122,10 @@ Three obligations that come with listing other people's software:
 
 ## The website
 
-`site/` is three static pages generated from one template plus `site/i18n.json`
-(Simplified Chinese, Traditional Chinese, English). `make site` builds them.
+`make site` builds the static home page, catalog and package pages in Simplified
+Chinese, Traditional Chinese and English. `make site-check` verifies the output.
+Shared category names live in `internal/index/categories.json` and maintainer
+selections in `index/featured.txt`.
 
 The tool is English-only; the website is not. Copy that quotes real CLI output —
 the trust table, the sample sessions — stays in English in all three languages,

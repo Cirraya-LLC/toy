@@ -61,6 +61,49 @@ entries it touches on Linux and macOS, and a person merges it.
 
 Most additions arrive without anyone typing a repo name: see "Automatic discovery".
 
+## Community review
+
+Use `toy submit github:owner/repo` to suggest a public GitHub project of any
+size. Open the form it prints, keeping the same ID in the title and Package
+field. Community submissions have no minimum star count.
+
+1. Opening the issue runs `community.yml` on the default branch. It checks the
+   release, licence, decline and delisting lists. It finds the upstream `toy.toml`
+   or infers inline packaging. Opening an issue never launches the tool.
+2. A collaborator with write access checks the source and comments
+   `/toy review owner/repo` on that issue. The package ID must match. A new
+   job probes the archive and builds one candidate for both platforms.
+3. Separate Linux and macOS runners install, launch and uninstall the candidate.
+   A missing build may skip. At least one platform must pass and any failure
+   stops the proposal. These test jobs have no repository write permission.
+4. A fresh job applies only that candidate and opens a pull request. Review
+   the command names, licence, source, packaging, any signing key and both
+   platform results. Approve any held GitHub Actions checks before merging.
+   Community proposals never auto-merge.
+
+### Claiming an existing entry
+
+Use the exact spelling of the indexed ID. Run `toy keygen` once, keep `key.sec`
+private and generate the proof **before** tagging your stable release.
+
+```bash
+toy publish --source github:owner/repo > toy-claim.json
+```
+
+Commit `toy.toml` and `toy-claim.json` together in the upstream project. Publish
+the tag and assets, then open the form printed by `toy claim owner/repo`.
+The index reads both files at the GitHub release tag and checks that the client
+selects it as the latest stable tag. The signature covers the ID, source and
+verbatim `toy.toml`. Issue text alone cannot establish a claim. If the packaging
+changes, regenerate the proof and request a refresh. Key rotation always needs
+separate review. This records continuity of a key and packaging. It cannot
+establish a submitter's personal identity.
+
+Use `toy feedback owner/repo` to recommend a tool and `--kind problem` to report
+an install failure. Maintainers can request removal with `--kind delist`.
+`toy report owner/repo` gives private reporting instructions. Keep suspected
+abuse and sensitive information out of public issues.
+
 ## How we maintain this index
 
 ### Generating entries in bulk
@@ -255,6 +298,16 @@ a still-open upstream issue in **`index/upstream-issues.txt`** (`owner/repo`, th
 class of failure `entry|runtime|network` it explains, and the `github.com` issue URL).
 Once that upstream issue is closed, the failure counts again and the run asks for the
 line to be removed.
+
+### Published observations
+
+A full `index-check.yml` run writes runtime and URL observations to separate TSV
+files. `scripts/health.py` combines them into `health.json`. A launch check
+takes priority over a URL result for the same platform. A failure is retained
+when otherwise equivalent checks disagree. A hash of the package ID, source
+and inline text prevents a changed listing from inheriting an old observation.
+The site excludes delisted entries when rebuilding. Raw logs never become
+report fields.
 
 ## What's in it
 

@@ -5,6 +5,39 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+This release brings discovery, version management, community review and migration
+together in one upgrade from 0.1.2. Existing indexes and install records remain readable.
+
+### Added
+
+- Search by command name, install unambiguous short names and filter by platform
+  or category. `toy explore` offers keyboard navigation and a plain or JSON view.
+  Bash, Zsh and Fish completion use local state.
+- `versions`, `outdated`, `update --dry-run`, `pin`, `unpin` and `rollback`.
+  Installation receipts retain the previous release for verified rollback.
+- Parallel batch installs, updates and imports with bounded `--jobs`. Command
+  activation is serialized and conflicts within a batch are reported up front.
+- Portable `export` and `import` lists with exact tags, pins, source and digest
+  checks. Preview with `toy import --dry-run`.
+- `toy health` and per-package pages in English, Simplified Chinese and Traditional
+  Chinese. Daily observations distinguish execution from URL checks and record
+  fallbacks and upstream issues.
+- Community submission, signed maintainer claims, recommendations, problem reports
+  and delisting forms. The community workflow requires approval to execute release
+  files and creates a pull request for human review.
+
+### Changed
+
+- The index tracks known upstream issues and incomplete releases. Discovery
+  checks licences and skips release families the client cannot select.
+- Pages verifies the public index and check report against the artifacts it built.
+  The site and CLI share category definitions.
+- Default pruning preserves the previous release. The first upgrade from an older
+  manifest may require upstream access to roll back and a reinstall to migrate
+  a signed or multi-file package.
+
 ## [0.1.2] - 2026-10-25
 
 ### Added
@@ -207,7 +240,8 @@ The rest of what was confirmed and fixed:
 - Dropped 613 lines of hand-written TOML parsing from `internal/store` (unnecessary
   once the dependency came back).
 
-[Unreleased]: https://github.com/Cirraya-LLC/toy/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Cirraya-LLC/toy/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Cirraya-LLC/toy/releases/tag/v0.5.0
 [0.1.2]: https://github.com/Cirraya-LLC/toy/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Cirraya-LLC/toy/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Cirraya-LLC/toy/releases/tag/v0.1.0

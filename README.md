@@ -9,9 +9,13 @@ toy install github:Cirraya-LLC/TinyServe   # know where the repo is? install it
 tinyserve                                  # it just works
 ```
 
-Finding tools by name (`toy search json`, `toy install jqlang/jq`) goes through the public
-index at [toy.cirraya.com](https://toy.cirraya.com), which toy comes configured with.
-See "Install from anywhere" below.
+If all you remember is a command name, try `toy search rg` or `toy install rg`.
+The [catalog](https://toy.cirraya.com/packages/) and the terminal use the same public
+index. Direct host installs still work with no index configured.
+
+[Install toy](#installing-toy-itself) · [Browse packages](#find-a-tool) ·
+[Manage versions](#manage-versions) · [Move to a new machine](#move-to-a-new-machine) ·
+[Submit a project](#community)
 
 ---
 
@@ -153,13 +157,13 @@ it's the index's) counts as a downgrade and stops for a `--force`.
 ```bash
 toy install Cirraya-LLC/TinyServe        # look it up in the index
 toy install github:Cirraya-LLC/TinyServe # skip the index, read the repo directly
-toy install gitlab:x/y                   # three lines of config adds another host
+toy install gitlab:x/y                   # use another supported host
 toy install https://…/toy.toml           # fully bare
 ```
 
-An index entry is **by default just a pointer at a repo**, and **the git URL is always the
-truth**. Deleting an entry only means "no longer searchable" — it still installs. Nobody
-can actually take a package down.
+An index entry usually points at a repository. Removing it stops discovery in
+that index. Direct installation continues to work if the repository publishes a
+`toy.toml` and the release files remain available.
 
 One exception: when the upstream repo has no `toy.toml` yet, an entry may inline one
 (`toy publish --inline`), so the thousands of existing small tools are installable without
@@ -190,32 +194,143 @@ If the newest tag has no release file (still uploading, or a tag that is not a r
 toy installs the release the forge marks as latest — read from its public "latest
 release" page, and only if that names a tag git listed — and says so.
 
-## Commands
+## Find a tool
 
-```
-toy install [--reinstall] [--force] [--version v] <ref>   install a package
-toy uninstall <name>                             remove it (the cache stays)
-toy update [name]                                upgrade; no name means everything
-toy list                                         what's installed
-toy search [--limit n] [--json] <query>          search the indexes (purely local, no network search)
-toy info <ref>                                   look before you install: platforms, command names, trust
-toy init [--dist ./dist] [--name x] [--force]    derive a toy.toml from the asset names in dist
-toy index add <name> <url> | rm <name> | list    index management
-toy keygen                                       generate an ed25519 keypair
-toy publish [--inline] [--source github:owner/repo] [dir]  sign, and print an entry you can paste into an index
-toy serve [--addr host:port]                     turn your local cache into a mirror
-toy doctor                                       check PATH, directory permissions, index reachability
+```bash
+toy search --platform current rg
+toy explore --collection picks
+toy explore --collection tested --platform darwin/arm64
+toy health rg
+toy install --jobs 2 rg Cirraya-LLC/TinyServe
 ```
 
-**Flags go before the package name** (`toy install --force github:o/r`) — Go's flag parser
-stops at the first non-flag argument.
+`search` ranks exact commands before partial matches and descriptions. A short
+install accepts an exact command, tool name or repository name. If multiple
+packages match, choose a full ID at the prompt. Scripts and batches require an
+unambiguous name. For entries that only point upstream, the index may only know
+the repository name. `toy info owner/repo` reads the upstream declaration.
 
-`--reinstall` and `--force` are two different things, don't conflate them: `--reinstall`
-only says "I know this version is installed, install it again" and it **waives no safety
-check whatsoever**; `--force` is "I looked, I accept these changes" (hash changed / key
-rotated / command name shadows something / trust tier downgraded / source changed), and it
-prints every single thing it waived. One switch doing both jobs means "let me just reinstall"
-quietly accepts the other five.
+In `explore`, type to filter, use the arrows to move, press Enter to inspect a tool
+and press `y` to install. Escape goes back or exits. Use `--plain` for a table or
+`--json` for scripts. Both `explore` and `search` accept `--category` and `--platform`.
+Run the command with `--help` to see category names. Platform filters include
+`current`, `linux`, `darwin` and specific keys such as `darwin/arm64`.
+
+| Collection | Contents |
+| --- | --- |
+| `new` | Entries added within seven days, based on index history |
+| `picks` | [Maintainer selections](index/featured.txt) |
+| `gems` | Entries with 1–4,999 stars at the last metadata refresh |
+| `tested` | A successful launch check on the selected platform within 72 hours, including a reported fallback |
+
+`toy health` reads the index's [latest check results](https://toy.cirraya.com/health.json).
+It works even if the upstream repository is unavailable. A **tested** package installed,
+started and uninstalled on the named runner. **Download only** means a URL responded.
+A **fallback** lists the tag that actually ran and the newer tag that was missing files.
+Known upstream problems link to the issue when available. Missing or changed entries
+remain unverified. These observations describe one run and never grant trust.
+
+Shell completion reads local manifests and cached indexes. Generate your preferred
+script after installing toy. For Zsh, load it after `compinit`.
+
+```bash
+source <(toy completion bash)
+```
+
+```zsh
+source <(toy completion zsh)
+```
+
+```fish
+toy completion fish | source
+```
+
+## Manage versions
+
+```bash
+toy versions rg
+toy outdated
+toy update --dry-run --json
+toy pin rg
+toy update --jobs 4
+toy unpin rg
+toy update rg
+toy rollback rg
+```
+
+A pin holds the installed tag until you unpin it. A preview reads metadata and
+checks platform support. Installation verifies the downloaded bytes and command
+links. `rollback` restores the previous installed release, including its packaging
+and checksums. It requires an actual previous version. With both receipts and
+their cached bytes present it works offline. `toy prune` keeps the current and
+previous downloads. `toy prune --all` can remove them.
+
+`install`, `update` and `import` use up to four workers by default. Set `--jobs` to
+1–16. A failed package leaves the other successful installs in place and produces
+a nonzero exit. Within one batch, duplicate sources and conflicting commands are
+reported before activation. Give a tag per package, e.g. `toy install rg@16.0.0`.
+Use `--version` and `--force` only for a single target.
+
+## Move to a new machine
+
+```bash
+toy export --output tools.json
+```
+
+Copy the file to the destination, configure any custom indexes and hosts you
+trust, then preview and restore it.
+
+```bash
+toy import --dry-run tools.json
+toy import --jobs 4 tools.json
+```
+
+`toy export` writes JSON to stdout by default. `toy import -` reads stdin.
+The list records exact sources, tags, pins, trust levels, public signing keys
+when available, packaging digests and asset checksums. Private keys, mirror URLs,
+configuration and local paths stay on the original machine. Fixed URLs and local
+files have no portable tag, so exporting those requires an explicit `--skip-urls`
+to leave them out. Existing pins are preserved.
+
+The destination resolves the same source and tag using its own configuration.
+A change in source, packaging digest, signing key or a loss of trust stops that
+package. An identical asset must match the recorded hash. A different platform
+can require a different asset, in which case toy announces the change and applies
+the normal declared checksum or first-use rules. Older install records may need
+a reinstall at the original tag to capture a full receipt.
+
+## Community
+
+```bash
+toy submit github:owner/repo
+toy claim owner/repo
+toy feedback owner/repo
+toy feedback --kind problem owner/repo
+toy feedback --kind delist owner/repo
+toy report owner/repo
+```
+
+The first five commands print prefilled GitHub forms. Review and submit them
+in your browser. The client needs no GitHub token. Community submissions have
+no minimum star count. A maintainer approves the Linux and macOS tests and
+reviews any proposed index change. [Read the submission and signing guide](index/README.md#community-review).
+For suspected abuse or a security problem, use `toy report` and follow the
+[private reporting instructions](SECURITY.md#6-reporting-a-vulnerability).
+
+## Command reference
+
+| Task | Commands |
+| --- | --- |
+| Discover | `search`, `explore`, `info`, `health`, `versions` |
+| Install and maintain | `install`, `uninstall`, `list`, `outdated`, `update`, `pin`, `unpin`, `rollback` |
+| Move tools | `export`, `import` |
+| Publish and contribute | `init`, `keygen`, `publish`, `submit`, `claim`, `feedback`, `report` |
+| Configure and diagnose | `index`, `completion`, `doctor`, `serve`, `prune` |
+
+Run `toy help` for syntax. Put options before positional arguments.
+`--reinstall` repeats installation with the usual checks. `--force` acknowledges
+specific warnings such as command shadowing or a change of source. It never
+waives a declared SHA-256 mismatch.
 
 `toy serve` turns your local cache into a mirror. Because content is addressed by hash, a
 mirror doesn't have to be trusted — anyone can run one, it's five minutes of work. Upstream
@@ -249,7 +364,8 @@ one if you have Go.
 
 ```bash
 # pick your platform: linux_amd64 / linux_arm64 / darwin_amd64 / darwin_arm64
-V=0.1.0; P=linux_amd64
+V=0.5.0
+P=linux_amd64
 BASE=https://github.com/Cirraya-LLC/toy/releases/download/v$V
 
 curl -fLO $BASE/toy_${V}_${P}.tar.gz
@@ -259,6 +375,7 @@ curl -fLO $BASE/checksums.txt
 sha256sum --ignore-missing -c checksums.txt    # macOS: shasum -a 256 --ignore-missing -c
 
 tar -xzf toy_${V}_${P}.tar.gz
+mkdir -p ~/.local/bin
 install -m 0755 toy ~/.local/bin/toy           # or any directory on your PATH
 ```
 
@@ -278,7 +395,7 @@ paradox in its concrete form.
 After installing:
 
 ```bash
-export PATH="$HOME/.toy/bin:$PATH"   # put this in ~/.bashrc / ~/.zshrc
+export PATH="$HOME/.toy/bin:$HOME/.local/bin:$PATH"   # put this in ~/.bashrc / ~/.zshrc
 toy doctor
 ```
 

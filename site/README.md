@@ -1,14 +1,14 @@
 # The website
 
 A purely static site: **no npm, no framework, no font CDN, no third-party requests**.
-The entire build step is one python3 heredoc (inside `scripts/build-site.sh`).
+`scripts/build-site.sh` checks the index and calls `scripts/build_site.py` using Python 3.11 or later.
 
 It does two things, and **the first one is a feature, not decoration**:
 
 1. **Hosts the index** — `/index.json` is the address the client actually fetches
 2. **Landing page + every package** — discovery is this product's differentiator. The
    home page shows the twelve most-starred and links to `/packages/`, which lists all of
-   them with search, a platform filter and sorting. Both are **written at build time
+   them with command search, category and platform filters, collections and sorting. All pages are **written at build time
    from `site/index.json`** — the bytes the same build copies, checks and publishes — so
    the list cannot drift from the index, works without JavaScript, and search engines
    see every package name. `app.js` only filters and sorts what is already there
@@ -23,7 +23,7 @@ Live at **https://toy.cirraya.com** (GitHub Pages).
 
 `.github/workflows/pages.yml` does it on every push to `main` that touches `site/`, the
 index, or the build script: it runs `scripts/build-site.sh`, drops the sources
-(`README.md`, the two templates, `partials/`, `i18n.json`) and publishes the rest to GitHub Pages.
+(`README.md`, the three templates, `partials/`, `i18n.json`) and publishes the rest to GitHub Pages.
 The repository's Pages source is "GitHub Actions" and its custom domain is
 `toy.cirraya.com`, a DNS `CNAME` to `cirraya-llc.github.io`. If that DNS sits behind
 Cloudflare it must stay **DNS only**: proxied, GitHub cannot issue the certificate.
@@ -44,14 +44,15 @@ The build script does two things:
    After copying, the script `cmp`s them byte for byte and fails the entire build on
    a mismatch: better not to publish at all than to publish an index that blows up
    when a client pulls it.
-2. Generates two pages per language, the home page from `index.template.html` and the
-   package list from `packages.template.html`, both with `i18n.json` (next section).
+2. Generates the home page, the package list and one detail page per entry per language.
+   Each detail page at `packages/p/owner/repo/` includes the source, commands, licence,
+   platform results, trust information and community forms.
    Shared markup lives once in `partials/` (`{{>head}}`, `{{>foot}}`). It needs Python
    3.11+ (`tomllib`, to read each entry's platforms and licence).
 
-**Everything generated is in `.gitignore`**: `site/index.json`, `site/index.html`,
+**Everything generated is in `.gitignore`**: `site/index.json`, `site/catalog.json`, `site/health.json`, `site/index.html`,
 `site/packages/`, `site/zh-Hans/`, `site/zh-Hant/`. What's maintained by hand in the repo is only
-the two templates, `partials/`, `i18n.json`, `style.css`, `app.js`, `404.html`.
+the three templates, `partials/`, `i18n.json`, `style.css`, `app.js`, `404.html`.
 
 ---
 
@@ -60,9 +61,10 @@ the two templates, `partials/`, `i18n.json`, `style.css`, `app.js`, `404.html`.
 ```
 site/index.template.html      the home page, copy slots written as {{key}}
 site/packages.template.html   every package
+site/detail.template.html     the individual package page
 site/partials/*.html          header and footer, pulled in with {{>name}}
 site/i18n.json                one content file, one key in three languages
-        ↓  the python3 block in scripts/build-site.sh
+        ↓  scripts/build_site.py
 site/index.html               en (default, site root)    site/packages/index.html
 site/zh-Hans/index.html                                   site/zh-Hans/packages/index.html
 site/zh-Hant/index.html                                   site/zh-Hant/packages/index.html
@@ -125,6 +127,19 @@ or the domain strands every installed client. "No index configured" stays a
 legitimate state (removed by the user, or a config written by 0.1.0): `doctor`
 reports it neutrally rather than ✗ and prints the line that adds it back.
 
+## Catalog and health data
+
+`catalog.json` records first addition dates from Git history and picks from
+`index/featured.txt`. Shallow clones omit dates. Categories use the CLI's
+`internal/index/categories.json` keyword list. An optional `TOY_HEALTH_REPORT`
+file supplies runtime and download checks. Without one the site marks entries
+as unverified. Reports older than 72 hours remain visible with a stale label and
+are excluded from the tested collection.
+
+A full index check saves a snapshot on the default branch and requests a fresh
+Pages build. Deployment checks the SHA-256 of both `index.json` and `health.json`
+on the public domain. Use `make site-check` for offline verification.
+
 ## After the index changes
 
 ```bash
@@ -140,14 +155,15 @@ long after the deploy finishes.
 
 ```bash
 make site && cd site && python3 -m http.server 8099
-# http://127.0.0.1:8099/  /zh-Hant/  /en/
+# http://127.0.0.1:8099/  /zh-Hant/  /zh-Hans/
 ```
 
 Then use it as a real index, which is the one thing about this site worth verifying:
 
 ```bash
 export TOY_HOME=$(mktemp -d)
-toy index add local http://127.0.0.1:8099/index.json
+toy index rm default
+toy index add local ./site/index.json
 toy search disk && toy install muesli/duf && duf --version
 ```
 
