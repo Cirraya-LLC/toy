@@ -1,0 +1,28 @@
+{{>head}}
+<main id="main">
+<section class="wrap detail">
+  <a class="back" href="{{pkgs}}">← {{nav_packages}}</a>
+  <div class="detail-title">
+    <h1>{{pkg_id}}</h1>
+    {{origin}}
+  </div>
+  <p class="lede" dir="auto">{{pkg_desc}}</p>
+  <pre class="cmd"><code>{{install_cmd}}</code><button class="copy" aria-label="{{copy_label}}">{{js_copy}}</button></pre>
+  <dl class="facts">
+    <dt>{{detail_commands}}</dt><dd>{{commands}}</dd>
+    <dt>{{detail_license}}</dt><dd>{{license}}</dd>
+    <dt>{{detail_source}}</dt><dd>{{source_link}}</dd>
+    <dt>{{detail_category}}</dt><dd>{{category_names}}</dd>
+    <dt>{{detail_added}}</dt><dd>{{added}}</dd>
+  </dl>
+  <p class="fine">{{origin_note}}</p>
+  <h2>{{health_title}}</h2>
+  <p class="fine">{{health_note}}</p>
+  {{checks}}
+  <p class="fine">{{health_caption}}</p>
+  <h2>{{community}}</h2>
+  <p>{{community_help}}</p>
+  <div class="actions">{{community_links}}</div>
+</section>
+</main>
+{{>foot}}

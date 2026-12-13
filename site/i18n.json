@@ -336,9 +336,9 @@
     "en": "Security"
   },
   "foot_fine": {
-    "zh-Hans": "这个站是 HTML + CSS + 一个 app.js；三种语言由一份模板加一份 i18n.json 在构建时生成（python3，几十行）。没有 npm、没有框架、没有字体 CDN、没有第三方请求。",
-    "zh-Hant": "這個站是 HTML + CSS 加一支 app.js；三種語言由一份樣板加一份 i18n.json 在建置時產生（python3，幾十行）。沒有 npm、沒有框架、沒有字型 CDN、沒有第三方請求。",
-    "en": "This site is HTML, CSS and one app.js. The three languages are generated at build time from one template plus one i18n.json (a few dozen lines of python3). No npm, no framework, no font CDN, no third-party requests."
+    "zh-Hans": "本站由静态 HTML、CSS 和一个 JavaScript 文件组成。搜索在浏览器内完成，不发送第三方请求。",
+    "zh-Hant": "本站由靜態 HTML、CSS 和一個 JavaScript 檔案組成。搜尋在瀏覽器中完成，不傳送第三方請求。",
+    "en": "Static HTML, CSS and one JavaScript file. Search runs in your browser without third-party requests."
   },
   "js_copy": {
     "zh-Hans": "复制",
@@ -459,5 +459,265 @@
     "en": "Browse all {n} packages →",
     "zh-Hans": "查看全部 {n} 个包 →",
     "zh-Hant": "查看全部 {n} 個套件 →"
+  },
+  "submit_tool": {
+    "en": "Suggest a tool",
+    "zh-Hans": "推荐收录工具",
+    "zh-Hant": "推薦收錄工具"
+  },
+  "submit_note": {
+    "en": "No star minimum for community submissions.",
+    "zh-Hans": "社区投稿不要求最低星数。",
+    "zh-Hant": "社群投稿沒有最低星數限制。"
+  },
+  "collection": {
+    "en": "Collection",
+    "zh-Hans": "精选分类",
+    "zh-Hant": "精選分類"
+  },
+  "collection_all": {
+    "en": "All tools",
+    "zh-Hans": "全部工具",
+    "zh-Hant": "所有工具"
+  },
+  "collection_new": {
+    "en": "Added in 7 days",
+    "zh-Hans": "近 7 天新增",
+    "zh-Hant": "近 7 天新增"
+  },
+  "collection_picks": {
+    "en": "Maintainer picks",
+    "zh-Hans": "维护者精选",
+    "zh-Hant": "維護者精選"
+  },
+  "collection_gems": {
+    "en": "Under 5k stars",
+    "zh-Hans": "小众工具（低于五千星）",
+    "zh-Hant": "小眾工具（低於五千星）"
+  },
+  "collection_tested": {
+    "en": "Tested in 72 h",
+    "zh-Hans": "近 72 小时实测通过",
+    "zh-Hant": "近 72 小時實測通過"
+  },
+  "category_all": {
+    "en": "All categories",
+    "zh-Hans": "全部分类",
+    "zh-Hant": "全部分類"
+  },
+  "category_ai": {
+    "en": "AI",
+    "zh-Hans": "人工智能",
+    "zh-Hant": "人工智慧"
+  },
+  "category_dev": {
+    "en": "Development",
+    "zh-Hans": "开发工具",
+    "zh-Hant": "開發工具"
+  },
+  "category_files": {
+    "en": "Files & search",
+    "zh-Hans": "文件与搜索",
+    "zh-Hant": "檔案與搜尋"
+  },
+  "category_data": {
+    "en": "Data",
+    "zh-Hans": "数据处理",
+    "zh-Hant": "資料處理"
+  },
+  "category_media": {
+    "en": "Media",
+    "zh-Hans": "多媒体",
+    "zh-Hant": "多媒體"
+  },
+  "category_network": {
+    "en": "Networking",
+    "zh-Hans": "网络工具",
+    "zh-Hant": "網路工具"
+  },
+  "category_system": {
+    "en": "System",
+    "zh-Hans": "系统工具",
+    "zh-Hant": "系統工具"
+  },
+  "category_terminal": {
+    "en": "Terminal",
+    "zh-Hans": "终端工具",
+    "zh-Hant": "終端機工具"
+  },
+  "category_other": {
+    "en": "Other",
+    "zh-Hans": "其他",
+    "zh-Hant": "其他"
+  },
+  "pkgs_sort_new": {
+    "en": "Newest in index",
+    "zh-Hans": "最近收录",
+    "zh-Hant": "最新收錄"
+  },
+  "clear": {
+    "en": "Reset",
+    "zh-Hans": "重置",
+    "zh-Hant": "重設"
+  },
+  "details": {
+    "en": "Details",
+    "zh-Hans": "详情",
+    "zh-Hant": "詳細資訊"
+  },
+  "detail_commands": {
+    "en": "Commands",
+    "zh-Hans": "安装的命令",
+    "zh-Hant": "安裝的指令"
+  },
+  "detail_license": {
+    "en": "Licence",
+    "zh-Hans": "许可证",
+    "zh-Hant": "授權條款"
+  },
+  "detail_source": {
+    "en": "Source",
+    "zh-Hans": "来源",
+    "zh-Hant": "來源"
+  },
+  "detail_category": {
+    "en": "Category",
+    "zh-Hans": "分类",
+    "zh-Hant": "分類"
+  },
+  "detail_added": {
+    "en": "Indexed",
+    "zh-Hans": "收录日期",
+    "zh-Hant": "收錄日期"
+  },
+  "detail_unknown": {
+    "en": "Not recorded",
+    "zh-Hans": "未记录",
+    "zh-Hant": "未記錄"
+  },
+  "detail_see_upstream": {
+    "en": "See the upstream toy.toml",
+    "zh-Hans": "见上游 toy.toml",
+    "zh-Hant": "請見上游 toy.toml"
+  },
+  "detail_inline": {
+    "en": "The index selects a release file and command name. The upstream project supplies the download. Listing implies no endorsement.",
+    "zh-Hans": "索引提供文件选择和命令名，下载文件来自上游。收录不代表作者背书。",
+    "zh-Hant": "索引提供檔案選擇和指令名稱，下載檔案來自上游。收錄不代表作者背書。"
+  },
+  "detail_author": {
+    "en": "The release supplies its own toy.toml. Run toy info to verify the current version and signature status.",
+    "zh-Hans": "发行版自带 toy.toml。运行 toy info 可查看当前版本和签名验证结果。",
+    "zh-Hant": "發行版自帶 toy.toml。執行 toy info 可查看目前版本和簽章驗證結果。"
+  },
+  "health_title": {
+    "en": "Platform checks",
+    "zh-Hans": "平台巡检",
+    "zh-Hant": "平台檢查"
+  },
+  "health_note": {
+    "en": "A runtime test covers installation, startup and removal on the named runner. A link check only confirms that a download responded.",
+    "zh-Hans": "运行测试覆盖指定环境中的安装、启动和卸载。链接检查只确认下载地址可访问。",
+    "zh-Hant": "執行測試涵蓋指定環境中的安裝、啟動和移除。連結檢查僅確認下載位址可存取。"
+  },
+  "health_checked": {
+    "en": "Checked",
+    "zh-Hans": "检查时间",
+    "zh-Hant": "檢查時間"
+  },
+  "health_platform": {
+    "en": "Platform",
+    "zh-Hans": "平台",
+    "zh-Hant": "平台"
+  },
+  "health_status": {
+    "en": "Result",
+    "zh-Hans": "检查结果",
+    "zh-Hant": "檢查結果"
+  },
+  "health_tag": {
+    "en": "Release",
+    "zh-Hans": "版本",
+    "zh-Hant": "版本"
+  },
+  "health_issue": {
+    "en": "Upstream",
+    "zh-Hans": "上游记录",
+    "zh-Hant": "上游紀錄"
+  },
+  "health_tested": {
+    "en": "Tested",
+    "zh-Hans": "实测通过",
+    "zh-Hant": "實測通過"
+  },
+  "health_download": {
+    "en": "Download only",
+    "zh-Hans": "仅链接可用",
+    "zh-Hant": "僅連結可用"
+  },
+  "health_fallback": {
+    "en": "Fallback tested",
+    "zh-Hans": "回退版实测通过",
+    "zh-Hant": "舊版實測通過"
+  },
+  "health_known": {
+    "en": "Known upstream issue",
+    "zh-Hans": "已知上游问题",
+    "zh-Hant": "已知上游問題"
+  },
+  "health_failed": {
+    "en": "Check failed",
+    "zh-Hans": "检查失败",
+    "zh-Hant": "檢查失敗"
+  },
+  "health_unverified": {
+    "en": "Unverified",
+    "zh-Hans": "未验证",
+    "zh-Hant": "未驗證"
+  },
+  "health_stale": {
+    "en": "Last report is over 72 hours old.",
+    "zh-Hans": "上次结果已超过 72 小时。",
+    "zh-Hant": "上次結果已超過 72 小時。"
+  },
+  "health_run": {
+    "en": "Check log",
+    "zh-Hans": "巡检日志",
+    "zh-Hant": "檢查記錄"
+  },
+  "community": {
+    "en": "Community",
+    "zh-Hans": "社区",
+    "zh-Hant": "社群"
+  },
+  "community_help": {
+    "en": "Share your experience on GitHub. Report suspected abuse privately.",
+    "zh-Hans": "在 GitHub 分享使用体验。遇到疑似恶意行为，请私下举报。",
+    "zh-Hant": "在 GitHub 分享使用體驗。發現疑似惡意行為時，請私下檢舉。"
+  },
+  "feedback_good": {
+    "en": "Recommend",
+    "zh-Hans": "推荐",
+    "zh-Hant": "推薦"
+  },
+  "feedback_bad": {
+    "en": "Report a problem",
+    "zh-Hans": "反馈使用问题",
+    "zh-Hant": "回報使用問題"
+  },
+  "feedback_claim": {
+    "en": "Claim as maintainer",
+    "zh-Hans": "维护者认领",
+    "zh-Hant": "維護者認領"
+  },
+  "feedback_report": {
+    "en": "Report abuse privately",
+    "zh-Hans": "私下举报",
+    "zh-Hant": "私下檢舉"
+  },
+  "feedback_delist": {
+    "en": "Request removal",
+    "zh-Hans": "申请下架",
+    "zh-Hant": "申請下架"
   }
 }

@@ -1,0 +1,9 @@
+# Maintainer selections for Explore. One index ID per line.
+# A suggestion belongs in the community feedback form. No ranking or install counts.
+BurntSushi/ripgrep
+ClementTsang/bottom
+jqlang/jq
+junegunn/fzf
+muesli/duf
+sstadick/hck
+tldr-pages/tlrc

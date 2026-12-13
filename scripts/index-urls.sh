@@ -21,11 +21,13 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INDEX="$ROOT/index/toy-index.json"
 ONLY=""
+HEALTH=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --health) HEALTH="$2"; shift 2 ;;
     --index) INDEX="$2"; shift 2 ;;
     --only)  ONLY="$2";  shift 2 ;;
-    -h|--help) echo "usage: index-urls.sh [--index PATH] [--only id[,id...]]"; exit 0 ;;
+    -h|--help) echo "usage: index-urls.sh [--health FILE] [--index PATH] [--only id[,id...]]"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -43,7 +45,7 @@ export TOY_HOME="$HOME_DIR"
 "$TOY" index rm default >/dev/null 2>&1 || true
 "$TOY" index add local "file://$INDEX" >/dev/null 2>&1
 
-TOY="$TOY" TOYINDEX="$TOYINDEX" LIST="$ROOT/index/upstream-issues.txt" INDEX="$INDEX" ONLY="$ONLY" python3 - <<'PY'
+HEALTH="$HEALTH" TOY="$TOY" TOYINDEX="$TOYINDEX" LIST="$ROOT/index/upstream-issues.txt" INDEX="$INDEX" ONLY="$ONLY" python3 - <<'PY'
 import json, os, re, subprocess, sys
 
 toy, index, only = os.environ["TOY"], os.environ["INDEX"], os.environ["ONLY"]
@@ -56,6 +58,10 @@ pkgs = json.load(open(index))["packages"]
 if wanted:
     pkgs = [p for p in pkgs if p["id"].lower() in wanted]
 
+report = open(os.environ["HEALTH"], "w", encoding="utf-8") if os.environ["HEALTH"] else None
+def record(plat, status, issue=""):
+    if report:
+        print(p["id"], plat, status, actual, tag if actual != tag else "", issue, "", sep="\t", file=report)
 ok = bad = 0
 no_platform = []
 fails = []
@@ -92,6 +98,7 @@ for p in pkgs:
             out.append((plat, code, asset))
         return out
 
+    actual = tag
     results = check(tag, ver)
     # The client's fallback, mirrored: when nothing the newest tag should have is there,
     # it installs the release the forge marks as latest (insPerformOrPrevious). Check
@@ -111,6 +118,7 @@ for p in pkgs:
                 v2 = ""
             if v2:
                 print(f"  {p['id']}: {tag} has no files; checking {latest}, the release GitHub marks as latest")
+                actual = latest
                 results = check(latest, v2)
     missing = [plat for plat, code, _ in results if code != "200"]
     if missing:
@@ -125,9 +133,12 @@ for p in pkgs:
             if len(known) == 3 and known[0] in ("open", "unknown") and known[1] == "entry":
                 why, link = "known upstream", known[2]
         if why:
+            for plat in missing:
+                record(plat, "known", link)
             excused.append((p["id"], ", ".join(missing), why, link))
             results = [r for r in results if r[1] == "200"]
     for plat, code, asset in results:
+        record(plat, "download" if code == "200" else "failed")
         if code == "200":
             ok += 1
         else:

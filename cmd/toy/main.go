@@ -66,6 +66,8 @@ func commands() []command {
 		{"update", "[--dry-run] [--jobs n] [--json] [name]", "upgrade installed packages", runUpdate},
 		{"list", "[--json]", "list what is installed", runList},
 		{"search", "[--platform key] [--category name] [--limit n] [--json] <query>", "search the indexes for a tool", runSearch},
+		{"explore", "[--platform key] [--category name] [--collection name] [--plain] [--json] [--limit n] [query]", "browse packages, then confirm an install", runExplore},
+		{"health", "[--json] <name>", "see the latest checks without contacting upstream", runHealth},
 		{"info", "[--json] <ref>", "show a package's details and trust status", runInfo},
 		{"index", "add <name> <url> | rm <name> | list", "manage indexes", runIndex},
 		{"keygen", "", "generate an ed25519 key pair", runKeygen},

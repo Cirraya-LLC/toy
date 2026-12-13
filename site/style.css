@@ -5,7 +5,7 @@
   --panel:   #ffffff;
   --ink:     #16191d;
   --ink-2:   #4a5158;
-  --ink-3:   #6d757d;
+  --ink-3:   #5e666f;
   --line:    #dfdcd6;
   --line-2:  #ecebe7;
   --accent:  #a33a12;   /* the single accent: terminal amber pushed toward red, enough contrast on light */
@@ -23,7 +23,7 @@
     --panel:   #15181c;
     --ink:     #d9dee4;
     --ink-2:   #a3acb5;
-    --ink-3:   #7d868f;
+    --ink-3:   #8b959f;
     --line:    #2a2f36;
     --line-2:  #1e2228;
     --accent:  #e8944c;
@@ -271,6 +271,8 @@ pre.cmd { padding-right: 4.25rem; margin-bottom: .85rem; }
   padding: .22rem .5rem; white-space: nowrap;
 }
 .pkg-all { margin: .25rem 0 1rem; font: 400 .95rem/1.4 var(--mono); }
+.pkgs-page { padding-block: clamp(1.5rem, 4vw, 3rem); }
+footer.wrap { padding-block: 1.5rem; }
 .pkgs-page h1 { font-size: 1.75rem; }
 /* An author `display` beats the [hidden] attribute, so say it again for the two we hide. */
 .pkg[hidden], .pkg-toolbar[hidden] { display: none; }
@@ -321,3 +323,69 @@ footer p { margin: 0 0 .4rem; }
 
 .center404 { padding: 5rem 1.25rem; }
 .center404 pre { display: inline-block; text-align: left; }
+
+/* Catalog and individual packages */
+.pkg-toolbar #q { flex-basis: 100%; }
+.pkg-toolbar select, #clear, .actions a, .pkg-foot button { min-height: 2.5rem; }
+#clear, .actions a {
+  padding: .5rem .75rem;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--accent);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font: 500 .875rem/1.5 var(--sans);
+}
+#clear:hover, .actions a:hover { border-color: currentColor; }
+.submit-link, .details-link, .back { font: 500 .9rem/1.5 var(--sans); }
+.pkg-head a, .detail h1, .facts dd, .checks th, .checks td { overflow-wrap: anywhere; }
+.pkg-head a { max-width: 100%; }
+.pkg-head .pkg-cmd { text-decoration: none; }
+.pkg-cmd:hover { text-decoration: underline; color: var(--accent); }
+.pkg-meta .attention, .state-failed, .state-known { color: var(--warn); }
+.state-tested { color: var(--ok); }
+.detail { max-width: 50rem; padding-block: 2.4rem 4rem; }
+.detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
+.detail h1 { font: 650 clamp(1.3rem, 4vw, 2.05rem)/1.3 var(--mono); margin: 0; }
+.detail h2 { margin-top: 2.2rem; }
+.facts {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(0, 3fr);
+  border-block: 1px solid var(--line);
+  row-gap: .5rem;
+  column-gap: 1rem;
+  padding: 1.2rem 0;
+  margin: 1.4rem 0 1rem;
+}
+.facts dt { color: var(--ink-2); font-size: .9rem; }
+.facts dd { margin: 0; font: .9rem/1.6 var(--mono); }
+.actions { display: flex; gap: .6rem; flex-wrap: wrap; }
+.checks { width: 100%; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
+.checks th, .checks td { text-align: left; padding: .65rem .4rem; border-bottom: 1px solid var(--line); }
+.checks thead { background: var(--code-bg); color: var(--ink-2); }
+.checks tbody th, .checks td:last-child { font: 400 .81rem/1.45 var(--mono); }
+.checks th:nth-child(2) { width: 41%; }
+@media (max-width: 46rem) {
+  .topbar { position: static; }
+  .bar { padding-block: .85rem; gap: .8rem; }
+  .bar nav:not(.langnav) { order: 1; flex-basis: 100%; gap: .8rem; }
+  .pkg-toolbar { gap: .5rem; }
+  .pkg-toolbar select { flex: 1 1 45%; min-width: 0; }
+  .tag-inline, .tag-own { white-space: normal; }
+  .detail { padding-top: 1.5rem; }
+  .pkg-foot pre { flex-basis: 100%; }
+  .details-link { margin-left: auto; }
+  .detail pre.cmd { padding-inline: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .detail pre.cmd .copy { position: static; display: block; margin-top: .6rem; }
+  .checks { font-size: .82rem; }
+}
+
+.checks th:first-child { width: 36%; }
+.detail .cmd code, .pkg-foot pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 34rem) {
+  .checks th:nth-child(2) { width: 36%; }
+  .checks tbody th { font-size: .75rem; }
+  .checks th:first-child { width: 39%; }
+  .facts { grid-template-columns: minmax(4.5rem, 1fr) minmax(0, 2.5fr); }
+  .detail .cmd .copy { min-height: 2rem; }
+}

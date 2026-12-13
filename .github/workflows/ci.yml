@@ -41,6 +41,13 @@ jobs:
       - name: test
         run: go test ./... -race -count=1
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: catalog and terminal
+        run: make site-check
+
       - name: e2e
         run: bash scripts/e2e.sh
 

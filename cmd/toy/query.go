@@ -531,6 +531,9 @@ func qryNoIndexHelp() {
 // struct: what resolve() carries around is ours to change, and what a script
 // parses is not.
 type qryInfo struct {
+	Health   *packageHealth `json:"health,omitempty"`
+	Pinned   bool           `json:"pinned"`
+	Previous string         `json:"previous,omitempty"`
 	// Format is the envelope version; Version below is the package's own. They are
 	// deliberately different keys -- "version" already means the package here.
 	Format           int      `json:"format"`
@@ -677,15 +680,33 @@ func runInfo(ctx context.Context, args []string) error {
 	}
 	if m, ok := qryLookupInstalled(qryInstalledIndex(ms), keys...); ok {
 		add("installed", qryOr(m.Version, m.Tag)+" ("+qryTrustLabel(m.Trust, m.Signer)+")")
+		if m.Pinned {
+			add("pinned", m.Tag)
+		}
+		if m.Previous != nil {
+			add("rollback", m.Previous.Tag)
+		}
 	} else {
 		add("installed", "no")
 	}
 
-	qryTable(rows, 16, 0)
-	ui.Info("")
-	if *asJSON {
-		return qryInfoJSON(st, res, tf, r)
+	var health *packageHealth
+	if res.Entry != nil {
+		f, _ := readHealth(ctx, cfg, res.IndexName)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		health = f.forEntry(*res.Entry)
+		health.rows(add)
+		if health == nil {
+			add("checks", "unverified (no matching report)")
+		}
 	}
+	if *asJSON {
+		return qryInfoJSON(st, res, tf, r, health)
+	}
+	qryTable(rows, 30, 0)
+	ui.Info("")
 	// The trust level goes through ui.Trust, so it is worded exactly like the line
 	// printed after an install (spec §4, iron law 8).
 	ui.Trust(res.Trust, insTrustDetail(res))
@@ -1215,7 +1236,7 @@ func qryCheckCache(st *store.Store) qryCheck {
 	return c
 }
 
-func qryInfoJSON(st *store.Store, res *resolved, tf *toyfile.Toyfile, r ref.Ref) error {
+func qryInfoJSON(st *store.Store, res *resolved, tf *toyfile.Toyfile, r ref.Ref, health *packageHealth) error {
 	cands := platform.Candidates()
 	_, _, matched, aerr := tf.AssetFor(cands, res.Version.Number(), res.Tag)
 	cmds := make([]string, 0, len(tf.Bin)+len(tf.Script))
@@ -1231,16 +1252,19 @@ func qryInfoJSON(st *store.Store, res *resolved, tf *toyfile.Toyfile, r ref.Ref)
 	if tf.Origin == toyfile.OriginIndex {
 		from = "index"
 	}
-	out := qryInfo{
+	out := qryInfo{Health: health,
 		Format: jsonFormatVersion, Ref: r.String(), Name: tf.Name, Desc: tf.Desc, License: tf.License,
 		Homepage: tf.Homepage, Version: res.Version.Number(), Tag: res.Tag,
 		Trust: res.Trust, Signer: res.Signer, Index: res.IndexName,
 		PackagingFrom: from, Platforms: tf.Platforms(),
-		CurrentPlatform: platform.Base(), HasBuildForThis: aerr == nil && matched != "",
+		CurrentPlatform: platform.Base(), HasBuildForThis: tf.IsScript() || aerr == nil && matched != "",
 		ChecksumDeclared: len(tf.SHA256) > 0, Commands: cmds,
 	}
-	if m, err := st.LoadManifest(res.Ref.String()); err == nil {
-		out.Installed, out.InstalledVersion = true, m.Version
+	if m, err := st.LoadManifest(insPackageID(res)); err == nil {
+		out.Installed, out.InstalledVersion, out.Pinned = true, m.Version, m.Pinned
+		if m.Previous != nil {
+			out.Previous = m.Previous.Tag
+		}
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

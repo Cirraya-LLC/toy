@@ -4,23 +4,42 @@
 <section class="wrap pkgs-page">
   <h1>{{pkgs_h1}}</h1>
   <p class="lede">{{pkgs_lede_html}}</p>
+  <p class="submit-link"><a href="{{submit_url}}">{{submit_tool}} ↗</a> · {{submit_note}}</p>
 
   <!-- Hidden until app.js runs: without JS the whole list is already on the page,
        most stars first, and controls that do nothing would only mislead. -->
   <div class="pkg-toolbar" id="pkg-tools" hidden>
     <label class="sr-only" for="q">{{pkg_filter_label}}</label>
     <input id="q" type="search" placeholder="{{pkg_filter_ph}}" autocomplete="off" spellcheck="false">
+    <label class="sr-only" for="collection">{{collection}}</label>
+    <select id="collection">
+      <option value="">{{collection_all}}</option>
+      <option value="new">{{collection_new}}</option>
+      <option value="picks">{{collection_picks}}</option>
+      <option value="gems">{{collection_gems}}</option>
+      <option value="tested">{{collection_tested}}</option>
+    </select>
+    <label class="sr-only" for="category">{{detail_category}}</label>
+    <select id="category">
+      <option value="">{{category_all}}</option>
+      {{category_options}}
+    </select>
     <label class="sr-only" for="os">{{pkgs_os_label}}</label>
     <select id="os">
       <option value="">{{pkgs_os_all}}</option>
       <option value="linux">{{pkgs_os_linux}}</option>
       <option value="macos">{{pkgs_os_macos}}</option>
+      <option value="darwin/arm64">Apple Silicon</option>
+      <option value="linux/arm64">Linux ARM64</option>
+      <option value="linux/amd64">Linux x86-64</option>
     </select>
     <label class="sr-only" for="sort">{{pkgs_sort_label}}</label>
     <select id="sort">
       <option value="stars">{{pkgs_sort_stars}}</option>
       <option value="name">{{pkgs_sort_name}}</option>
+      <option value="new">{{pkgs_sort_new}}</option>
     </select>
+    <button id="clear" type="button">{{clear}}</button>
   </div>
   <p id="count" class="fine" aria-live="polite">{{pkg_count}}</p>
 
