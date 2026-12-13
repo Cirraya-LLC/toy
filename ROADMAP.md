@@ -8,7 +8,7 @@ character is defined by what it refuses to do.
 
 ---
 
-## 1. What v0.1.0 already does
+## 1. What v0.5.0 includes
 
 - Four install paths (index name / `github:` / other hosts / bare `toy.toml` URL)
 - Version discovery via `git ls-remote`, no host's API involved
@@ -18,7 +18,12 @@ character is defined by what it refuses to do.
 - Four trust levels + a TOFU keyring
 - Multiple indexes; `toy serve` mirrors
 - ed25519 signing (`keygen` / `publish`), optional
-- Install manifests, which is why `uninstall` / `update` / `list` are reliable
+- Exact command lookup, short installs, platform filters and shell completion
+- Terminal and web catalogs with interactive search, collections and package details
+- Platform health reports from the daily Linux and macOS checks
+- Version lists, update previews, pins, verified rollback and bounded parallel jobs
+- Portable JSON package lists with explicit source, trust and checksum constraints
+- [Community submissions and signed claims](index/README.md#community-review) with human review
 
 ---
 
@@ -102,22 +107,18 @@ like a symlink for uninstall, for the shadow check, or for `toy prune`'s referen
 counting. The concrete build blocker is `syscall.Flock` in `internal/sign`, which
 pins that package to unix.
 
-**What would change our mind**: someone actually asking, once macOS is verified.
-Nineteen index entries have only ever been installed on linux/amd64; darwin is
-address-level evidence and nothing more. Opening a third platform while a promised
-one is unverified makes the surface wider, not sounder.
+The daily checks cover Linux and macOS natively. New platforms would need a
+maintained runner, a reliable command installation strategy and a release matrix.
 
-### No x86-64 microarchitecture levels (v2/v3/v4)
+### CPU-specific builds
 
-It requires parsing CPUID, the standard library won't do it, and pulling in a
-library violates the dependency policy (exactly two third-party deps).
-`toy doctor` prints one hint. That's all.
+The current selector handles OS, architecture and selected libc and ARM variants.
+Additional x86-64 CPU feature levels would need a new detection and fallback policy.
 
-### Ratings are not a leaderboard
+### Community feedback
 
-Install counts and votes are an **admission signal for the index**, not a chart.
-A vote with no consequence is decoration — AUR votes have a consequence (promotion
-into the official repos), which is why they're real there.
+Recommendations, install reports and delisting requests are public GitHub forms.
+The index has no numerical reputation score. Maintainer picks are reviewed in Git.
 
 ---
 
@@ -136,24 +137,17 @@ So that line always carries the "does not mean the person themselves" tail, and
 **what you should look at on a first install is where `source` points, not whether
 there's a checkmark**. See `SECURITY.md §4`.
 
-**What fixing it needs**: an index entry point that **verifies the submitter has
-push access to that repo**. While the index is "a JSON file plus a PR", this can't
-be done — it needs something on the index side that runs code.
+The default index's claim workflow now checks a signed proof at the upstream
+stable tag. That is evidence that the repository published those bytes. Other
+indexes may use a different policy. Neither the checkmark nor the issue author's
+login establishes personal identity. Key changes still require a separate review.
 
-Until then, don't claim more for that checkmark than it earns.
+### 2. Index coverage
 
-### 2. Index cold start
-
-**The public index is live** at https://toy.cirraya.com/index.json and toy comes
-configured with it (since 0.1.1). It is `index/toy-index.json` in this repo, published
-by the site deploy. What is left is filling it.
-
-The cold-start plan is **scraping awesome-lists** rather than waiting for people to
-register: those lists are already in `owner/repo` form, which is exactly what an
-index entry needs.
-
-Until then, `toy install github:owner/repo` is fully usable end to end — the index
-only affects whether you can find something by name.
+The [public index](https://toy.cirraya.com/index.json) grows through weekly
+discovery and community submissions. Index-only search cannot know an upstream
+pointer's commands or builds until metadata is available. The next priority is
+better coverage for these entries without fetching every upstream on each search.
 
 ### 3. The musl and Rosetta fallbacks **have not been verified on real hardware**
 
@@ -171,13 +165,10 @@ those tests are fed constructed inputs.
 The armv6 / armv7 generation check (reading `/proc/cpuinfo`) likewise only has
 constructed-input tests.
 
-These three are the parts of v0.1.0 we're least sure about. If you hit one, open an
-issue.
+Please include platform and release details when reporting a mismatch.
 
-### 4. Everything else
+### 4. Other limitations
 
-- **No uniform `--json`**: only `toy search` has it; `toy list` / `toy info` don't yet.
-- **No parallel installs**: `toy update` goes one at a time.
 - **The host table has four built-in entries**; adding one means editing
   `config.toml`. That's by design (a table beats code), but there's no path yet for
   "contribute a host config".
@@ -191,14 +182,9 @@ issue.
 
 ---
 
-## 4. What's likely next
+## 4. Next priorities
 
-No dates. Ordered by "someone actually needs it":
-
-1. Scrape more awesome-lists into the public index for the cold start (it is hosted
-   and preconfigured since 0.1.1).
-2. Verify the musl / Rosetta fallbacks on real hardware.
-3. Ownership verification on the index side — i.e. make `✓ signed` actually able to
-   say "the owner of this repo signed it".
-4. Windows, if someone asks — see "No Windows" above for what it actually costs.
-   Android already works under Termux; iOS cannot work at all.
+1. Collect real test coverage for additional libc and architecture combinations.
+2. Offer command and platform hints for upstream-only listings, with clear provenance.
+3. Design a reviewed signing-key rotation and recovery process.
+4. Assess other operating systems when maintainers can support native release tests.

@@ -239,9 +239,12 @@ Therefore:
 - **On a first install, the thing to read is where `source` points, not whether there is
   a checkmark.**
 
-Real attribution needs an index with an intake path that verifies the submitter has push
-access to that repo. Until an index runs on a platform, the checkmark means only what is
-written above. See `ROADMAP.md`.
+The default index's [claim workflow](index/README.md#community-review) verifies
+that a stable upstream tag published both the signed proof and the corresponding
+`toy.toml`. That binds the listed key to the bytes published at the tag. An issue
+author can point to such proof without being the person who created it. Other
+indexes can choose a different policy. The CLI continues to report only the
+signature and index it actually verified.
 
 ### `· from github.com/Y · unsigned`
 
@@ -282,7 +285,24 @@ absurdly long `name` can push a column off the screen without a single control c
 The trust column in `toy list` is **the first column** — nothing can push the first column
 off the right edge.
 
-Only `toy search --json` writes to stdout; that output is for machines.
+The `--json` commands and `toy export` write machine-readable data to stdout.
+Diagnostic messages and trust notices use stderr.
+
+### Portable package lists
+
+Treat an import like a set of explicit install requests. Read the file before
+using it and review `toy import --dry-run`. The file cannot supply executable
+hooks, custom hosts, download URLs or inline declarations. The receiving
+machine uses its own host and index configuration, checks source and signing
+constraints and refuses trust downgrades. Checksums belong to assets. A
+different architecture can require a new first-use decision. An exported list
+is unsigned, so transfer it through a channel you trust.
+
+### Health reports
+
+A successful launch check describes one version on one runner. It does not
+audit the program. Health data is display-only. The installer never consults
+it to select a version, skip a checksum or authorize a trust change.
 
 ---
 
@@ -290,8 +310,10 @@ Only `toy search --json` writes to stdout; that output is for machines.
 
 **Please do not open a public issue.**
 
-Use GitHub private reporting: **Security → Report a vulnerability** on the repo
-(Private vulnerability reporting).
+For suspected malicious packages or vulnerabilities, use **Security → Report a
+vulnerability** on the repository when available. If GitHub does not show this
+option, request a private contact from a maintainer without including package
+details, credentials or reproduction steps in public.
 
 These make a report move much faster:
 
