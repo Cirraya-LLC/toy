@@ -197,6 +197,17 @@ func allDigits(s string) bool {
 // prefixed tags safe. Pass "" when it is not known; the prefix rules below then
 // fall through to the conservative single-prefix case.
 func Max(tags []string, allowPre bool, repo string) (V, error) {
+	vs, err := Versions(tags, allowPre, repo)
+	if err != nil {
+		return V{}, err
+	}
+	best, _ := highest(vs)
+	return best, nil
+}
+
+// Versions selects the same project family as Max, in input order. A
+// sub-project's tags must not appear as upgrade or rollback candidates.
+func Versions(tags []string, allowPre bool, repo string) ([]V, error) {
 	// Candidates are the bare semver tags PLUS any prefixed tag whose prefix is the
 	// repository's own name. That pairing is the whole rule, and both halves come
 	// from a real repository:
@@ -228,8 +239,8 @@ func Max(tags []string, allowPre bool, repo string) (V, error) {
 		}
 		cands = append(cands, v)
 	}
-	if best, ok := highest(cands); ok {
-		return best, nil
+	if len(cands) > 0 {
+		return cands, nil
 	}
 
 	// Nothing bare and nothing named after the repository. A repository whose tags
@@ -251,9 +262,7 @@ func Max(tags []string, allowPre bool, repo string) (V, error) {
 	switch len(byPrefix) {
 	case 1:
 		for _, vs := range byPrefix {
-			if best, ok := highest(vs); ok {
-				return best, nil
-			}
+			return vs, nil
 		}
 	case 0:
 		// fall through to the errors below
@@ -263,14 +272,14 @@ func Max(tags []string, allowPre bool, repo string) (V, error) {
 			names = append(names, strings.TrimSuffix(k, "-"))
 		}
 		sort.Strings(names)
-		return V{}, fmt.Errorf("no plain semver tag here, and the prefixed ones belong to %d different projects (%s) -- picking a highest across them would install whichever sub-project happens to be furthest ahead. Pass --version with the exact tag you want",
+		return nil, fmt.Errorf("no plain semver tag here, and the prefixed ones belong to %d different projects (%s) -- picking a highest across them would install whichever sub-project happens to be furthest ahead. Pass --version with the exact tag you want",
 			len(names), strings.Join(names, ", "))
 	}
 
 	if skippedPre > 0 {
-		return V{}, fmt.Errorf("found %d pre-release version(s) but no stable release; pass --version with a specific tag to install a pre-release", skippedPre)
+		return nil, fmt.Errorf("found %d pre-release version(s) but no stable release; pass --version with a specific tag to install a pre-release", skippedPre)
 	}
-	return V{}, fmt.Errorf("none of these %d tags is a semver version (they should look like v1.2.3, or carry one after the package name like jq-1.8.2); this repository may not have tagged a release yet", len(tags))
+	return nil, fmt.Errorf("none of these %d tags is a semver version (they should look like v1.2.3, or carry one after the package name like jq-1.8.2); this repository may not have tagged a release yet", len(tags))
 }
 
 func highest(vs []V) (V, bool) {

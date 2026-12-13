@@ -47,9 +47,11 @@ type resolved struct {
 	// IndexName is which index this record came from. A signature is vouched for by
 	// that index and nothing else (whoever can edit that JSON can swap the public
 	// key), so the trust line has to be able to name which index is vouching.
-	IndexName string
-	Trust     string // store.TrustSigned / TrustHost / TrustIndexed / TrustUnverified
-	Signer    string // public key fingerprint; empty when unsigned
+	IndexName      string
+	Trust          string            // store.TrustSigned / TrustHost / TrustIndexed / TrustUnverified
+	Signer         string            // public key fingerprint; empty when unsigned
+	ExpectedHashes map[string]string // receipt constraints on rollback and import
+	Hold           bool              // a pinned transfer must be pinned in the same manifest write
 }
 
 // rsvTagsTimeout caps `git ls-remote`. The main process context is only cancelled on
@@ -249,61 +251,69 @@ func rsvViaIndex(ctx context.Context, st *store.Store, cfg store.Config, r ref.R
 			"Add the public one with `toy index add default %s` (a config.toml written by toy 0.1.0 has none). "+
 			"And if you know where the repository is, `toy install github:%s` never needed an index", id, store.DefaultIndexURL, id)
 	}
-	for _, idx := range idxs {
-		e, ok := idx.Find(id)
-		if !ok {
-			continue
-		}
-		src, err := ref.Parse(e.Source)
-		if err != nil {
-			return nil, fmt.Errorf("the source %q of %s in index %s does not parse: %w", e.Source, e.ID, idx.Name, err)
-		}
-		src.Version = r.Version // the @version the user typed wins
+	e, idxName, err := findEntry(idxs, id)
+	if err != nil {
+		return nil, err
+	}
+	src, err := ref.Parse(e.Source)
+	if err != nil {
+		return nil, fmt.Errorf("the source %q of %s in index %s does not parse: %w", e.Source, e.ID, idxName, err)
+	}
+	src.Version = r.Version // the @version the user typed wins
 
-		var res *resolved
-		switch src.Kind {
-		case ref.KindHost:
-			// An inlined toyfile is only ever passed down the host route: there
-			// the download URL is built from our own host template plus the tag,
-			// so all the index can change is "which asset gets installed and what
-			// the command is called" (rule 5 — this is what makes the whole design
-			// hold). On the plain-URL route the index already decides where the
-			// toy.toml lives and assets are resolved relative to it, so letting the
-			// index swap the file's contents too would leave the blast radius with
-			// no edge at all. That route does not take inline entries.
-			res, err = rsvViaHost(ctx, cfg, src, e.Toyfile)
-		case ref.KindURL:
-			// A plain URL offers no versions to pick from, so the version the user
-			// named cannot be installed. Quietly installing the latest would hand
-			// them something they did not ask for; say so instead.
-			if r.Version != "" {
-				return nil, fmt.Errorf("%s in index %s points at a fixed URL (%s), which offers no versions to choose from, "+
-					"so @%s cannot be installed. Find its repository and use github:owner/repo@%s instead",
-					e.ID, idx.Name, e.Source, r.Version, r.Version)
-			}
-			res, err = rsvViaURL(ctx, src)
-		default:
-			// index.Load already skips records like this as invalid; reaching
-			// here means it changed underneath us.
-			return nil, fmt.Errorf("the source of %s in index %s is %q, which is another index lookup — that is a loop",
-				e.ID, idx.Name, e.Source)
+	var res *resolved
+	switch src.Kind {
+	case ref.KindHost:
+		// An inlined toyfile is only ever passed down the host route: there
+		// the download URL is built from our own host template plus the tag,
+		// so all the index can change is "which asset gets installed and what
+		// the command is called" (rule 5 — this is what makes the whole design
+		// hold). On the plain-URL route the index already decides where the
+		// toy.toml lives and assets are resolved relative to it, so letting the
+		// index swap the file's contents too would leave the blast radius with
+		// no edge at all. That route does not take inline entries.
+		res, err = rsvViaHost(ctx, cfg, src, e.Toyfile)
+	case ref.KindURL:
+		// A plain URL offers no versions to pick from, so the version the user
+		// named cannot be installed. Quietly installing the latest would hand
+		// them something they did not ask for; say so instead.
+		if r.Version != "" {
+			return nil, fmt.Errorf("%s in index %s points at a fixed URL (%s), which offers no versions to choose from, "+
+				"so @%s cannot be installed. Find its repository and use github:owner/repo@%s instead",
+				e.ID, idxName, e.Source, r.Version, r.Version)
 		}
-		if err != nil {
-			return nil, err
-		}
-
-		res.Entry, res.IndexName = &e, idx.Name
-		rsvApplySignature(idx.Name, e, res)
-		return res, nil
+		res, err = rsvViaURL(ctx, src)
+	default:
+		// index.Load already skips records like this as invalid; reaching
+		// here means it changed underneath us.
+		return nil, fmt.Errorf("the source of %s in index %s is %q, which is another index lookup — that is a loop",
+			e.ID, idxName, e.Source)
+	}
+	if err != nil {
+		return nil, err
 	}
 
+	res.Entry, res.IndexName = &e, idxName
+	rsvApplySignature(idxName, e, res)
+	return res, nil
+}
+
+var errNotIndexed = errors.New("no index has")
+
+func findEntry(idxs []*index.Index, id string) (index.Entry, string, error) {
+	for _, idx := range idxs {
+		if e, ok := idx.Find(id); ok {
+			return e, idx.Name, nil
+		}
+	}
 	// Not in the index does not mean uninstallable — the github: route is the truth
 	// from end to end, which is the entire point of this architecture (spec §5:
 	// delisting is harmless).
-	return nil, fmt.Errorf("no index has %s. That does not mean it cannot be installed: an index is only a "+
+	_, repo, _ := strings.Cut(id, "/")
+	return index.Entry{}, "", fmt.Errorf("%w %s. That does not mean it cannot be installed: an index is only a "+
 		"directory and the host is the source of truth — if you know where it lives, write "+
 		"`toy install github:%s` (use a gitlab: / codeberg: prefix for other hosts). "+
-		"`toy search %s` may turn up something with a similar name", id, id, r.Repo)
+		"`toy search %s` may turn up something with a similar name", errNotIndexed, id, id, repo)
 }
 
 // rsvViaHost walks the main path of spec §2: ls-remote for tags -> pick a version ->
@@ -511,6 +521,9 @@ func rsvIsNotFound(err error) bool {
 func rsvPickVersion(tags []string, want, repo string) (semver.V, error) {
 	if want == "" {
 		return semver.Max(tags, false, repo)
+	}
+	if slices.Contains(tags, want) {
+		return rsvPinned(want, repo), nil
 	}
 	num := strings.TrimPrefix(want, "v")
 	for _, t := range tags {

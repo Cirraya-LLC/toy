@@ -156,132 +156,37 @@ func runUninstall(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Symlinks first: if this fails while the manifest is still there, the user just
-	// runs it again. Delete the manifest first and nothing knows which symlinks
-	// were ever supposed to go.
-	for _, l := range m.Links {
-		if err := st.Unlink(l); err != nil {
-			return err
-		}
-	}
-	if err := insRemovePkgDir(st, m.PkgDir); err != nil {
-		return err
-	}
-	if err := st.RemoveManifest(m.ID); err != nil {
-		return err
-	}
-	ui.Info("removed %s %s (the cache stays — it is content-addressed, and it is what `toy serve` mirrors)",
-		m.Name, m.Version)
-	return nil
-}
-
-// runUpdate re-resolves the newest tag for each installed package, compares semver,
-// and only runs the install flow when there is something newer. With no argument it
-// does all of them, reporting each one; a failure on one does not stop the rest.
-func runUpdate(ctx context.Context, args []string) error {
-	fs := newFlagSet("update")
-	if err := insParseFlags(fs, args); err != nil {
-		return err
-	}
-	if fs.NArg() > 1 {
-		return errUsage
-	}
-
-	st, cfg, err := openStore()
-	if err != nil {
-		return err
-	}
-	var todo []store.Manifest
-	if fs.NArg() == 1 {
-		m, err := st.FindByName(fs.Arg(0))
-		if err != nil {
-			return err
-		}
-		todo = []store.Manifest{m}
-	} else if todo, err = st.ListManifests(); err != nil {
-		return err
-	}
-	if len(todo) == 0 {
-		ui.Info("nothing is installed, so there is nothing to upgrade")
-		return nil
-	}
-
-	updated, current, failed := 0, 0, 0
-	for _, m := range todo {
-		switch err := insUpdateOne(ctx, st, cfg, m); {
-		case err == nil:
-			updated++
-		case errors.Is(err, insErrUpToDate):
-			current++
-		case errors.Is(err, context.Canceled):
-			return err // Ctrl-C means Ctrl-C; do not go fetch the next package
-		default:
-			// One package failing must not hold up the others — they are
-			// independent of each other by design (iron law 3).
-			ui.Error("%s: %v", m.ID, err)
-			failed++
-		}
-	}
-	ui.Info("%d upgraded, %d already current, %d failed", updated, current, failed)
-	if failed > 0 {
-		return fmt.Errorf("%d package(s) could not be upgraded — reasons are above", failed)
-	}
-	return nil
-}
-
-// insErrUpToDate is not a failure; it is insUpdateOne's third outcome.
-var insErrUpToDate = errors.New("already up to date")
-
-func insUpdateOne(ctx context.Context, st *store.Store, cfg store.Config, m store.Manifest) error {
-	// Upgrade the way it was installed: something installed through an index has to
-	// go through the index again. Otherwise the author's signature — which lives
-	// only in the index entry — is lost on the very first upgrade, and the manifest
-	// faithfully records the trust level one notch lower.
-	id := m.ID
-	if m.IndexID != "" {
-		id = m.IndexID
-	}
-	r, err := ref.Parse(id)
-	if err != nil {
-		return fmt.Errorf("the id %q in the manifest does not parse, so its version cannot be looked up again: %w", id, err)
-	}
-	if r.Kind == ref.KindURL {
-		// A plain URL points at one fixed toy.toml; there are no tags to compare.
-		// The only way to move is to install that URL again. Say so plainly rather
-		// than pretending a check happened.
-		ui.Info("skipping %s: it came from a fixed URL, so there is no version to compare. "+
-			"To pick up new content, run `toy install %s` again", m.Name, m.ID)
-		return insErrUpToDate
-	}
-
-	res, err := resolve(ctx, st, cfg, r)
-	if err != nil && m.IndexID != "" && m.IndexID != m.ID {
-		// Gone from the index does not mean uninstallable — the source is the truth
-		// and delisting is harmless (spec §5). But say it out loud: the author's
-		// public key and signature go with the entry, so the trust level drops.
-		ui.Warn("%s is no longer in any index (%v), upgrading straight from %s instead; "+
-			"with the index entry gone there is no author signature left to verify", m.Name, err, m.ID)
-		if r, err = ref.Parse(m.ID); err != nil {
-			return fmt.Errorf("the id %q in the manifest does not parse, so its version cannot be looked up again: %w", m.ID, err)
-		}
-		res, err = resolve(ctx, st, cfg, r)
-	}
-	if err != nil {
-		return err
-	}
-	if !insIsNewer(m, res) {
-		ui.Info("%s %s is already current", m.Name, m.Tag)
-		return insErrUpToDate
-	}
-	ui.Step("%s %s → %s", m.Name, m.Tag, res.Tag)
-	old := m
-	return insPerformOrPrevious(ctx, st, cfg, r, res, &old, false)
+	return st.WithPackageLock(m.ID, func() error {
+		return st.WithActivationLock(func() error {
+			m, err := st.LoadManifest(m.ID)
+			if err != nil {
+				return err
+			}
+			// Symlinks first: if this fails while the manifest is still there, the user just
+			// runs it again. Delete the manifest first and nothing knows which symlinks
+			// were ever supposed to go.
+			for _, l := range m.Links {
+				if err := st.Unlink(l); err != nil {
+					return err
+				}
+			}
+			if err := insRemovePkgDir(st, m.PkgDir); err != nil {
+				return err
+			}
+			if err := st.RemoveManifest(m.ID); err != nil {
+				return err
+			}
+			ui.Info("removed %s %s (the cache stays — it is content-addressed, and it is what `toy serve` mirrors)",
+				m.Name, m.Version)
+			return nil
+		})
+	})
 }
 
 // insIsNewer reports whether the remote tag is newer than the installed one.
 func insIsNewer(m store.Manifest, res *resolved) bool {
-	newV, nerr := semver.Parse(res.Tag)
-	oldV, oerr := semver.Parse(m.Tag)
+	newV, nerr := semver.Max([]string{res.Tag}, true, res.Repo)
+	oldV, oerr := semver.Max([]string{m.Tag}, true, m.Repo)
 	if nerr != nil || oerr != nil {
 		// If either side is not semver there is no ordering to speak of. All we can
 		// go on is "the tag changed, so there is something new" — treating an
@@ -300,8 +205,8 @@ func insIsNewer(m store.Manifest, res *resolved) bool {
 // guess here is worse than staying quiet, so this returns false. insIsNewer, in the
 // same situation, goes with "the tag changed, so there is something new".
 func insIsOlder(m store.Manifest, res *resolved) bool {
-	newV, nerr := semver.Parse(res.Tag)
-	oldV, oerr := semver.Parse(m.Tag)
+	newV, nerr := semver.Max([]string{res.Tag}, true, res.Repo)
+	oldV, oerr := semver.Max([]string{m.Tag}, true, m.Repo)
 	if nerr != nil || oerr != nil {
 		return false
 	}
@@ -348,7 +253,10 @@ func insPerform(ctx context.Context, st *store.Store, cfg store.Config, res *res
 		// "a link with that name already exists", which is true and unhelpful.
 		// A lock only means something when the decision and the action are inside it.
 		fresh, ferr := insExisting(st, res)
-		appeared := ferr == nil && fresh != nil && fresh.ID == insPackageID(res) &&
+		if ferr != nil {
+			return ferr
+		}
+		appeared := fresh != nil && fresh.ID == insPackageID(res) &&
 			// The caller looked and saw nothing, or saw a different version. Either
 			// way, what is on disk now arrived while this run was waiting.
 			(old == nil || old.Tag != fresh.Tag) &&
@@ -364,7 +272,13 @@ func insPerform(ctx context.Context, st *store.Store, cfg store.Config, res *res
 			ui.Info("%s was installed at %s by another run while this one waited, nothing to do", fresh.Name, at)
 			return nil
 		}
-		return insPerformLocked(ctx, st, cfg, res, old, force)
+		if old != nil && (fresh == nil || fresh.ID != old.ID || fresh.Tag != old.Tag) {
+			return fmt.Errorf("%s changed during install; retry", old.Name)
+		}
+		if fresh != nil && fresh.Pinned && (res.Tag != fresh.Tag || insSourceChanged(fresh, res)) {
+			return pinnedError(*fresh)
+		}
+		return insPerformLocked(ctx, st, cfg, res, fresh, force)
 	})
 }
 
@@ -401,6 +315,19 @@ func insPerformLocked(ctx context.Context, st *store.Store, cfg store.Config, re
 	if err != nil {
 		return err
 	}
+	if res.ExpectedHashes != nil {
+		if len(items) != len(res.ExpectedHashes) {
+			return fmt.Errorf("the number of assets differs from the saved release")
+		}
+		for i := range items {
+			it := &items[i]
+			sum := res.ExpectedHashes[it.name]
+			if sum == "" || it.want != "" && !strings.EqualFold(sum, it.want) {
+				return fmt.Errorf("the saved checksum for %s disagrees with the release", it.name)
+			}
+			it.want = sum
+		}
+	}
 	ring, err := sign.OpenRing(st.KnownDir())
 	if err != nil {
 		return err
@@ -418,7 +345,7 @@ func insPerformLocked(ctx context.Context, st *store.Store, cfg store.Config, re
 			SHA256:   it.want,
 			Mirrors:  cfg.Mirrors,
 			CacheDir: st.CacheDir(),
-			Sink:     ui.NewProgress(),
+			Sink:     downloadProgress(ctx),
 			Name:     it.name,
 		})
 		if err != nil {
@@ -491,55 +418,114 @@ func insPerformLocked(ctx context.Context, st *store.Store, cfg store.Config, re
 			return err
 		}
 	}
-	backup, err := insSwapIn(st, staged, pkgDir)
-	if err != nil {
-		return err
-	}
+	defer os.RemoveAll(staged)
+	return st.WithActivationLock(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// Other packages can finish a download at the same time. Recheck link
+		// ownership after taking the shared lock and before replacing anything.
+		fresh, err := insExisting(st, res)
+		if err != nil {
+			return err
+		}
+		if (fresh == nil) != (old == nil) || old != nil && (fresh.ID != old.ID || fresh.Tag != old.Tag || fresh.Pinned != old.Pinned || !slices.Equal(fresh.Links, old.Links)) {
+			return fmt.Errorf("the installation changed during download; retry")
+		}
+		backup, err := insSwapIn(st, staged, pkgDir)
+		if err != nil {
+			return err
+		}
 
-	links, err := insLink(st, tf, pkgDir, old, force)
-	if err != nil {
-		insRestore(st, backup, pkgDir)
-		return err
-	}
-	_ = insRemovePkgDir(st, backup)
+		targetsBefore := map[string]string{}
+		if old != nil {
+			for _, path := range old.Links {
+				if target, e := os.Readlink(path); e == nil {
+					targetsBefore[path] = target
+				}
+			}
+		}
+		links, err := insLink(st, tf, pkgDir, old, force)
+		if err != nil {
+			insRestore(st, backup, pkgDir)
+			undoLinks(st, nil, old, targetsBefore)
+			if backup == "" {
+				_ = insRemovePkgDir(st, pkgDir)
+			}
+			return err
+		}
 
-	m := store.Manifest{
-		ID: insPackageID(res), IndexID: insIndexID(res), Name: tf.Name,
-		Version: insVersionLabel(res), Tag: res.Tag,
-		Host: res.HostName, Owner: res.Owner, Repo: res.Repo,
-		Trust: res.Trust, Signer: res.Signer,
-		SHA256: items[0].sum, Source: items[0].source,
-		PkgDir: pkgDir, Links: links,
-		InstalledAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	if err := st.SaveManifest(m); err != nil {
-		return err
-	}
-	// When the source changed, the new manifest has a different id, and leaving the
-	// old one behind creates a ghost record pointing at a deleted directory: the same
-	// package shows up twice in `toy list`, `toy uninstall <name>` reports "matched 2
-	// installed packages", and doctor's suggested fix reinstalls the repository that
-	// was moved away from.
-	if old != nil && old.ID != m.ID {
-		if err := st.RemoveManifest(old.ID); err != nil && !errors.Is(err, store.ErrNotInstalled) {
-			ui.Warn("cannot delete the old manifest %s: %v (`toy list` will show this package twice)", old.ID, err)
+		m := store.Manifest{
+			ID: insPackageID(res), IndexID: insIndexID(res), Name: tf.Name,
+			Version: insVersionLabel(res), Tag: res.Tag,
+			Host: res.HostName, Owner: res.Owner, Repo: res.Repo,
+			Trust: res.Trust, Signer: res.Signer,
+			SHA256: items[0].sum, Source: items[0].source,
+			PkgDir: pkgDir, Links: links,
+			InstalledAt: time.Now().UTC().Format(time.RFC3339),
+		}
+		saveRelease(&m, old, res, items)
+		if err := st.SaveManifest(m); err != nil {
+			insRestore(st, backup, pkgDir)
+			undoLinks(st, links, old, targetsBefore)
+			if backup == "" {
+				_ = insRemovePkgDir(st, pkgDir)
+			}
+			return err
+		}
+		_ = insRemovePkgDir(st, backup)
+		// When the source changed, the new manifest has a different id, and leaving the
+		// old one behind creates a ghost record pointing at a deleted directory: the same
+		// package shows up twice in `toy list`, `toy uninstall <name>` reports "matched 2
+		// installed packages", and doctor's suggested fix reinstalls the repository that
+		// was moved away from.
+		if old != nil && old.ID != m.ID {
+			if err := st.RemoveManifest(old.ID); err != nil && !errors.Is(err, store.ErrNotInstalled) {
+				ui.Warn("cannot delete the old manifest %s: %v (`toy list` will show this package twice)", old.ID, err)
+			}
+		}
+		// Pin only after the install succeeded. Pinning on failure would let the next
+		// install treat a bad value as "what was pinned on first install".
+		for _, p := range pins {
+			if err := ring.Pin(p.id, p.kind, p.value); err != nil {
+				ui.Warn("cannot pin %s for %s: %v (the next install will treat it as a first install)", p.kind, p.id, err)
+			}
+		}
+		insCleanOld(st, old, pkgDir, links)
+
+		ui.Info("installed %s %s -> %s", tf.Name, m.Version, strings.Join(insBaseNames(links), ", "))
+		if !st.InPath() {
+			ui.Warn("%s is not on your PATH yet, so the command you just installed will not be found. Add it to PATH — `toy doctor` prints the exact line", st.BinDir())
+		}
+		ui.Trust(res.Trust, insTrustDetail(res))
+		return nil
+	})
+}
+
+// Restore the exact links that existed before a partial upgrade. A command
+// present only in the new release must not survive an aborted activation.
+func undoLinks(st *store.Store, created []string, old *store.Manifest, prior map[string]string) {
+	for _, path := range created {
+		if _, ok := prior[path]; !ok {
+			if err := st.Unlink(path); err != nil {
+				ui.Warn("%v", err)
+			}
 		}
 	}
-	// Pin only after the install succeeded. Pinning on failure would let the next
-	// install treat a bad value as "what was pinned on first install".
-	for _, p := range pins {
-		if err := ring.Pin(p.id, p.kind, p.value); err != nil {
-			ui.Warn("cannot pin %s for %s: %v (the next install will treat it as a first install)", p.kind, p.id, err)
+	if old == nil {
+		return
+	}
+	for path, target := range prior {
+		if now, err := os.Readlink(path); err == nil && now == target {
+			continue
+		}
+		if _, err := st.Link(filepath.Base(path), target, true); err != nil {
+			ui.Warn("could not restore %s: %v", path, err)
 		}
 	}
-	insCleanOld(st, old, pkgDir, links)
-
-	ui.Info("installed %s %s -> %s", tf.Name, m.Version, strings.Join(insBaseNames(links), ", "))
-	if !st.InPath() {
-		ui.Warn("%s is not on your PATH yet, so the command you just installed will not be found. Add it to PATH — `toy doctor` prints the exact line", st.BinDir())
+	if err := st.SaveManifest(*old); err != nil {
+		ui.Warn("could not restore the install record: %v", err)
 	}
-	ui.Trust(res.Trust, insTrustDetail(res))
-	return nil
 }
 
 // insTrustDowngraded reports whether this install trusts one notch less than the
@@ -861,12 +847,6 @@ func insLink(st *store.Store, tf *toyfile.Toyfile, pkgDir string, old *store.Man
 				if uerr := st.Unlink(done); uerr != nil {
 					ui.Warn("cannot remove %s while rolling back: %v", done, uerr)
 				}
-			}
-			// Only an actually-created link can have displaced the previous
-			// version's. If none were created, say nothing — otherwise a clean
-			// refusal reads like it broke the installed package.
-			if old != nil && len(links) > 0 {
-				ui.Warn("the symlinks from the previous version of %s may already have been replaced; running `toy install` or `toy update` again restores them", old.Name)
 			}
 			return nil, err
 		}
@@ -1336,7 +1316,7 @@ func insPerformOrPrevious(ctx context.Context, st *store.Store, cfg store.Config
 	if perr != nil {
 		return fmt.Errorf("%w (and %s, %s, did not resolve either: %v)", err, which, fallback, perr)
 	}
-	if old != nil && old.ID == insPackageID(prev) && old.Tag == prev.Tag {
+	if old != nil && old.ID == insPackageID(prev) && (old.Tag == prev.Tag || insIsOlder(*old, prev)) {
 		ui.Info("%s is already at %s, nothing to do", old.Name, old.Tag)
 		return insErrUpToDate
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/schollz/progressbar/v3"
@@ -182,7 +183,14 @@ func redactURLs(s string) string {
 func sprintf(format string, a ...any) string { return safe(fmt.Sprintf(format, a...)) }
 
 // line writes one line to stderr, with exactly one trailing newline.
+var lineMu sync.Mutex
+
+// SafeText applies the same escaping and URL redaction to batch error details.
+func SafeText(s string) string { return safe(s) }
+
 func line(s string) {
+	lineMu.Lock()
+	defer lineMu.Unlock()
 	fmt.Fprintln(out, strings.TrimRight(s, "\n"))
 }
 
