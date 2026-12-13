@@ -84,11 +84,11 @@ func openStore() (*store.Store, store.Config, error) {
 	return st, cfg, nil
 }
 
-// loadIndexes loads every configured index in order (through fetch, so file:// and
+// readIndexes loads every configured index in order (through fetch, so file:// and
 // https:// both work, and the result is cached under ~/.toy/index/). One index
 // failing only warns: an index being down must not make the packages in a different
 // index unfindable.
-func loadIndexes(ctx context.Context, st *store.Store, cfg store.Config) ([]*index.Index, error) {
+func readIndexes(ctx context.Context, st *store.Store, cfg store.Config) ([]*index.Index, error) {
 	var out []*index.Index
 	failed := 0
 	for _, spec := range cfg.Indexes {

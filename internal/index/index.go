@@ -5,6 +5,7 @@ package index
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -225,21 +226,24 @@ func (i *Index) Remove(id string) bool {
 
 type Result struct {
 	Entry Entry
+	Facts Facts
 	Index string // which index it came from
 	Score int
 }
 
 // Ranking tiers. The numbers mean nothing on their own; only their order does.
 const (
-	scoreExactID  = 100 // exact ID match
-	scoreIDPrefix = 80  // ID prefix
-	scoreName     = 60  // substring of the name (the part after the slash)
-	scoreDesc     = 40  // substring of the description
-	scoreTag      = 20  // tag hit
+	scoreExactID   = 100 // exact ID match
+	scoreCommand   = 95
+	scoreExactName = 90
+	scoreIDPrefix  = 80 // ID prefix
+	scoreName      = 60 // substring of the name (the part after the slash)
+	scoreDesc      = 40 // substring of the description
+	scoreTag       = 20 // tag hit
 )
 
-// Search runs across several indexes. Ranking: exact ID > ID prefix > name
-// substring > description substring > tag hit, ties broken by Installs
+// Search runs across several indexes. Ranking: exact ID, command, exact
+// name, ID prefix, name substring, description and tags. Ties use Installs
 // descending. Case-insensitive. An empty query returns everything (by Installs
 // descending). When one ID appears in several indexes only the first index's copy
 // is kept — the one listed earlier in the config wins.
@@ -261,11 +265,12 @@ func Search(idxs []*Index, query string, limit int) []Result {
 			// desc/tag that grazes a query the earlier index's entry misses, and
 			// swap that ID's source out for its own.
 			seen[foldID(e.ID)] = true
-			score := scoreOf(e, q)
+			facts := e.Facts()
+			score := rank(e, facts, q)
 			if q != "" && score == 0 {
 				continue
 			}
-			out = append(out, Result{Entry: e, Index: idx.Name, Score: score})
+			out = append(out, Result{Entry: e, Facts: facts, Index: idx.Name, Score: score})
 		}
 	}
 
@@ -287,13 +292,22 @@ func Search(idxs []*Index, query string, limit int) []Result {
 // scoreOf returns the highest tier that hits. q is already lowercased and
 // trimmed; an empty q always scores 0.
 func scoreOf(e Entry, q string) int {
+	return rank(e, e.Facts(), q)
+}
+
+func rank(e Entry, f Facts, q string) int {
 	if q == "" {
 		return 0
 	}
 	id := strings.ToLower(e.ID)
+	_, repo, _ := strings.Cut(id, "/")
 	switch {
 	case id == q:
 		return scoreExactID
+	case f.exactCommand(q):
+		return scoreCommand
+	case repo == q || strings.EqualFold(f.Name, q):
+		return scoreExactName
 	case strings.HasPrefix(id, q):
 		return scoreIDPrefix
 	}
@@ -301,7 +315,8 @@ func scoreOf(e Entry, q string) int {
 	if _, repo, ok := strings.Cut(id, "/"); ok {
 		name = repo
 	}
-	if strings.Contains(name, q) {
+	if strings.Contains(name, q) || strings.Contains(strings.ToLower(f.Name), q) ||
+		slices.ContainsFunc(f.Commands, func(s string) bool { return strings.Contains(strings.ToLower(s), q) }) {
 		return scoreName
 	}
 	if strings.Contains(strings.ToLower(e.Desc), q) {

@@ -60,13 +60,14 @@ func commands() []command {
 		{"uninstall", "<name>", "remove an installed package", runUninstall},
 		{"update", "[name]", "upgrade installed packages", runUpdate},
 		{"list", "[--json]", "list what is installed", runList},
-		{"search", "[--limit n] [--json] <query>", "search the indexes for a tool", runSearch},
+		{"search", "[--platform key] [--category name] [--limit n] [--json] <query>", "search the indexes for a tool", runSearch},
 		{"info", "[--json] <ref>", "show a package's details and trust status", runInfo},
 		{"index", "add <name> <url> | rm <name> | list", "manage indexes", runIndex},
 		{"keygen", "", "generate an ed25519 key pair", runKeygen},
 		{"publish", "[--inline] [--source github:owner/repo] [dir]", "read toy.toml, sign it, print an index entry", runPublish},
 		{"serve", "[--addr host:port]", "serve the local cache as a mirror", runServe},
 		{"prune", "[--all] [--dry-run]", "reclaim the download cache", runPrune},
+		{"completion", "<bash|zsh|fish>", "print a shell completion script", runCompletion},
 		{"doctor", "", "check PATH, directory permissions and index reachability", runDoctor},
 	}
 }
@@ -83,6 +84,9 @@ func main() {
 
 	name := os.Args[1]
 	switch name {
+	case "__complete":
+		complete(os.Args[2:])
+		return
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -124,7 +128,7 @@ func usage() {
 		fmt.Fprintf(w, "  %s %s\t%s\n", c.name, c.usage, c.summary)
 	}
 	w.Flush()
-	fmt.Fprintf(ui.Output(), "\na package reference can be written as:\n  Cirraya-LLC/TinyServe          look it up in the indexes\n  github:Cirraya-LLC/TinyServe   go straight to that host\n  https://…/toy.toml             a plain URL, nothing vouched for\n")
+	fmt.Fprintf(ui.Output(), "\na package reference can be written as:\n  rg                             resolve an exact command or package name\n  Cirraya-LLC/TinyServe          look it up in the indexes\n  github:Cirraya-LLC/TinyServe   go straight to that host\n  https://…/toy.toml             a plain URL, nothing vouched for\n")
 }
 
 // newFlagSet is flag.NewFlagSet with its usage output pointed at ui. Spec §9 says
