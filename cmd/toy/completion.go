@@ -67,6 +67,9 @@ func complete(args []string) {
 		return
 	}
 	switch args[len(args)-1] {
+	case "--kind":
+		fmt.Println("recommend\nproblem\ndelist")
+		return
 	case "--collection":
 		fmt.Println("all\nnew\npicks\ngems\ntested")
 		return
@@ -93,7 +96,7 @@ func complete(args []string) {
 	case "index":
 		fmt.Println("add\nrm\nlist")
 		return
-	case "install", "info", "search", "explore", "health", "versions", "uninstall", "pin", "unpin", "update", "outdated", "rollback":
+	case "install", "info", "search", "claim", "feedback", "report", "explore", "health", "versions", "uninstall", "pin", "unpin", "update", "outdated", "rollback":
 	default:
 		return
 	}
@@ -113,7 +116,7 @@ func complete(args []string) {
 		return
 	}
 	words := map[string]bool{}
-	if args[0] == "install" || args[0] == "info" || args[0] == "search" || args[0] == "explore" || args[0] == "health" || args[0] == "versions" {
+	if args[0] == "install" || args[0] == "info" || args[0] == "search" || args[0] == "explore" || args[0] == "claim" || args[0] == "feedback" || args[0] == "report" || args[0] == "health" || args[0] == "versions" {
 		cfg, err := st.LoadConfig()
 		if err != nil {
 			return

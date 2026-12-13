@@ -10,6 +10,7 @@ import termios
 import time
 import unittest
 
+from community import parse
 from health import collect, for_site
 
 
@@ -35,6 +36,19 @@ class CatalogTest(unittest.TestCase):
                 self.assertIn("<h1>" + name + "</h1>", page)
                 self.assertIn("template=claim.yml", page)
                 self.assertNotRegex(page, r"\{\{\w+\}\}")
+
+    def test_community_events(self):
+        issue = {"title": "toy submit: a/b", "body": "### Package\r\n\r\na/b\r\n", "state": "open"}
+        request = {"issue": issue}
+        self.assertEqual(parse(request), {"kind": "submit", "package": "a/b", "review": "no"})
+        self.assertIsNone(parse({"issue": dict(issue, pull_request={})}))
+        request["comment"] = {"body": "/toy review a/b"}
+        self.assertEqual(parse(request)["review"], "yes")
+        for bad in ["a/c", "a/..", "../tool", "a/b;ls", "-a/b", "a/b@v1"]:
+            with self.assertRaises(ValueError):
+                parse({"issue": dict(issue, title="toy claim: "+bad, body=""), "comment": request["comment"]})
+        with self.assertRaises(ValueError):
+            parse({"issue": dict(issue, body="### Package\n\na/c")})
 
     def test_observations(self):
         pkg = {"id": "one/tool", "source": "github:one/tool", "toyfile": "name='tool'"}

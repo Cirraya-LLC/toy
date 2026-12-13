@@ -1,0 +1,25 @@
+name: Claim or refresh a package
+description: Link signed upstream packaging to an existing index entry.
+title: "toy claim: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Commit toy.toml and toy-claim.json to the upstream repository before tagging the latest stable release.
+        Generate a key once with `toy keygen`, then run `toy publish --source github:owner/repo > toy-claim.json`.
+        Only publish the signed JSON and toy.toml. **Never share key.sec**. Key rotation requires a separate manual review.
+  - type: input
+    id: package
+    attributes:
+      label: Package
+      description: Use the same spelling and case as the existing listing.
+      placeholder: owner/repo
+    validations:
+      required: true
+  - type: checkboxes
+    id: maintainer
+    attributes:
+      label: Confirmation
+      options:
+        - label: I maintain this project or am authorised to act on its behalf.
+          required: true

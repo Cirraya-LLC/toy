@@ -1,0 +1,24 @@
+name: Submit a tool
+description: Suggest a public GitHub release for the default index. Projects of every size are welcome.
+title: "toy submit: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open a separate request for each project. Use the same owner/repo in the title and field below.
+        The index checks its licence and release metadata. A maintainer reviews the source before tests run.
+        To report a security concern, follow [SECURITY.md](https://github.com/Cirraya-LLC/toy/blob/main/SECURITY.md) privately.
+  - type: input
+    id: package
+    attributes:
+      label: Package
+      placeholder: owner/repo
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What does it help you do?
+      description: Mention the command users should get and any platform constraints. Keep credentials out of this public form.
+    validations:
+      required: true

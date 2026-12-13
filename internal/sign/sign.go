@@ -439,3 +439,26 @@ func (r *Ring) save(kind string, pinned map[string]string) error {
 	}
 	return nil
 }
+
+// EntryMessage is the byte string an author's signature covers. THIS DEFINITION IS
+// FROZEN AND MUST NOT CHANGE:
+//
+//	id + "\n" + source + "\n" + the verbatim bytes of toy.toml
+//
+// Change one byte and every signature already out there stops verifying on the same
+// day, while what the user sees is "the signature does not verify" — a sentence that
+// reads like the author's private key leaked, not like we changed a format. The only
+// way to ever redefine it is a new, versioned field, with both kinds of signature
+// coexisting for a while.
+//
+// Verbatim bytes rather than the parsed Toyfile: a signature has to cover "the file
+// the user actually downloads", and re-serializing hands out a chance to compute one
+// signature that is valid over two different texts.
+func EntryMessage(id, source string, toyTOML []byte) []byte {
+	msg := make([]byte, 0, len(id)+len(source)+len(toyTOML)+2)
+	msg = append(msg, id...)
+	msg = append(msg, '\n')
+	msg = append(msg, source...)
+	msg = append(msg, '\n')
+	return append(msg, toyTOML...)
+}

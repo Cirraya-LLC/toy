@@ -59,7 +59,7 @@ func TestAutParseRemote(t *testing.T) {
 // and every signature already out in the wild stops verifying at once -- and
 // the error the user sees reads like the author's private key leaked.
 func TestAutSignMessageIsFrozen(t *testing.T) {
-	got := string(autSignMessage("Derrity/tinyserve", "github:Derrity/tinyserve", []byte("name = \"tinyserve\"\n")))
+	got := string(sign.EntryMessage("Derrity/tinyserve", "github:Derrity/tinyserve", []byte("name = \"tinyserve\"\n")))
 	want := "Derrity/tinyserve\ngithub:Derrity/tinyserve\nname = \"tinyserve\"\n"
 	if got != want {
 		t.Fatalf("the signed message changed:\ngot  %q\nwant %q", got, want)
@@ -153,17 +153,17 @@ func TestAutSignedEntryVerifies(t *testing.T) {
 	}
 	const id, source = "Derrity/tinyserve", "github:Derrity/tinyserve"
 	raw := []byte("name = \"tinyserve\"\n")
-	sig := sign.Sign(kp.Private, autSignMessage(id, source, raw))
+	sig := sign.Sign(kp.Private, sign.EntryMessage(id, source, raw))
 	pub := hex.EncodeToString(kp.Public)
 
-	if err := sign.Verify(pub, autSignMessage(id, source, raw), sig); err != nil {
+	if err := sign.Verify(pub, sign.EntryMessage(id, source, raw), sig); err != nil {
 		t.Fatalf("we cannot verify what we just signed ourselves: %v", err)
 	}
 	tampered := []byte("name = \"tinyserve\"\n# one line slipped in\n")
-	if err := sign.Verify(pub, autSignMessage(id, source, tampered), sig); err == nil {
+	if err := sign.Verify(pub, sign.EntryMessage(id, source, tampered), sig); err == nil {
 		t.Fatal("a tampered toy.toml verified")
 	}
-	if err := sign.Verify(pub, autSignMessage("someone/else", source, raw), sig); err == nil {
+	if err := sign.Verify(pub, sign.EntryMessage("someone/else", source, raw), sig); err == nil {
 		t.Fatal("a swapped id verified -- the signature must bind the name")
 	}
 }

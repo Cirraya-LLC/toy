@@ -427,8 +427,11 @@ while IFS=$'\t' read -r ID SRC; do
   for l in "${links[@]}"; do
     name="$(basename "$l")"; okrun=""
     for arg in --version --help ""; do
-      if [ -n "$arg" ]; then tmo "$SMOKE_TIMEOUT" "$WORK/smoke.log" "$l" "$arg"
-      else                   tmo "$SMOKE_TIMEOUT" "$WORK/smoke.log" "$l"; fi
+      # Leave workflow credentials and the maintainer's environment out of
+      # the launched program. Each entry gets a disposable home directory.
+      run=(env -i "HOME=$HOME_DIR" "PATH=$PATH" "TMPDIR=${TMPDIR:-/tmp}" "LANG=${LANG:-C}" "$l")
+      if [ -n "$arg" ]; then run+=("$arg"); fi
+      tmo "$SMOKE_TIMEOUT" "$WORK/smoke.log" "${run[@]}"
       if ran "$?" "$WORK/smoke.log"; then okrun=1; break; fi
     done
     if [ -z "$okrun" ]; then
