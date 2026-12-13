@@ -7,3 +7,6 @@
 /site/zh-Hant/
 /site/zh-Hans/
 /site/packages/
+/site/health.json
+/site/catalog.json
+/scripts/__pycache__/

@@ -1,0 +1,121 @@
+"""Offline checks for the public catalog, observation format and interactive CLI."""
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import subprocess
+import tempfile
+import termios
+import time
+import unittest
+
+from health import collect, for_site
+
+
+class CatalogTest(unittest.TestCase):
+    def test_public_pages(self):
+        index = Path("index/toy-index.json").read_bytes()
+        self.assertEqual(index, Path("site/index.json").read_bytes())
+        packages = json.loads(index)["packages"]
+        metadata = json.loads(Path("site/catalog.json").read_bytes())["packages"]
+        ids = {p["id"] for p in packages}
+        self.assertEqual(set(metadata), ids)
+        self.assertTrue(any(m["featured"] for m in metadata.values()))
+        health = json.loads(Path("site/health.json").read_bytes())
+        self.assertEqual(health, for_site(packages, health))
+        for lang in ("", "zh-Hans", "zh-Hant"):
+            base = Path("site", lang, "packages")
+            listing = (base / "index.html").read_text()
+            self.assertEqual(listing.count('<li class="pkg"'), len(ids))
+            for name in ids:
+                self.assertIn(f'href="./p/{name}/"', listing)
+                page = (base / "p" / name / "index.html").read_text()
+                self.assertIn(f"toy install {name}</code>", page)
+                self.assertIn("<h1>" + name + "</h1>", page)
+                self.assertIn("template=claim.yml", page)
+                self.assertNotRegex(page, r"\{\{\w+\}\}")
+
+    def test_observations(self):
+        pkg = {"id": "one/tool", "source": "github:one/tool", "toyfile": "name='tool'"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "runtime-ubuntu.tsv").write_text(
+                "one/tool\tlinux/amd64\ttested\tv2\t\t\tubuntu24\n"
+                "one/tool\tdarwin/arm64\tskip\t\t\t\t\n")
+            (root / "runtime-macos.tsv").write_text(
+                "one/tool\tdarwin/arm64\tfallback\tv1\tv2\thttps://example.org\tmacos15\n")
+            urls = root / "urls-linux.tsv"
+            urls.write_text("one/tool\tlinux/amd64\tfailed\tv2\t\t\t\n"
+                            "one/tool\tlinux/arm64\tdownload\tv2\t\t\t\n")
+            def run():
+                return collect([pkg], root, "2026-09-01T00:00:00+00:00", 1)
+            report = run()
+            samples = report["packages"][pkg["id"]]["platforms"]
+            self.assertEqual(samples["linux/amd64"]["status"], "tested")
+            self.assertEqual(samples["linux/arm64"]["status"], "download")
+            self.assertEqual(samples["darwin/arm64"], {
+                "status": "fallback", "tag": "v1", "fallback_from": "v2", "runner": "macos15"})
+            self.assertEqual(for_site([dict(pkg, desc="new")], report), report)
+            for changed in ([], [dict(pkg, source="github:other/tool")], [dict(pkg, toyfile="")]):
+                self.assertEqual(for_site(changed, report)["packages"], {})
+            for row in ("one/tool\tlinux/arm64\ttested\tv2\t\t\t\n", "malformed row\n"):
+                urls.write_text(row)
+                with self.assertRaises(ValueError):
+                    run()
+
+    def test_explore_terminal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            url = Path("site/index.json").resolve().as_uri()
+            Path(tmp, "config.toml").write_text(f'[[index]]\nname="test"\nurl="{url}"\n')
+            for mode in ("escape", "ctrl-c", "sigterm"):
+                with self.subTest(mode=mode):
+                    self.check_terminal(tmp, mode)
+            self.assertFalse(list(Path(tmp, "bin").glob("*")))
+
+    def check_terminal(self, home, mode):
+        master, slave = pty.openpty()
+        before = termios.tcgetattr(slave)
+        child = subprocess.Popen(["./toy", "explore"], stdin=slave, stderr=slave,
+                                 stdout=subprocess.DEVNULL, env=dict(os.environ, TOY_HOME=home))
+
+        def expect(needle):
+            buf = b""
+            end = time.monotonic() + 10
+            while needle not in buf:
+                if time.monotonic() > end or not select.select([master], [], [], 10)[0]:
+                    self.fail((needle, buf[-300:]))
+                buf += os.read(master, 65536)
+            return buf
+
+        try:
+            expect(b"Esc quit")
+            os.write(master, b"rg")
+            self.assertIn(b"BurntSushi/ripgrep", expect(b"Esc quit"))
+            os.write(master, b"\rY")
+            expect(b"Install? [y/N]")
+            os.write(master, b"\x1b[200~y\r\x1b[201~")
+            expect(b"Install? [y/N]")
+            os.write(master, b"n")
+            expect(b"Esc quit")
+            if mode == "sigterm":
+                child.terminate()
+            else:
+                os.write(master, b"\x1b" if mode == "escape" else b"\x03")
+            expect(b"\x1b[?1049l")
+            self.assertEqual(child.wait(timeout=5), 130 if mode == "sigterm" else 0)
+            after = termios.tcgetattr(slave)
+            # macOS may mark input pending when canonical mode is restored.
+            for flags in (before, after):
+                flags[3] &= ~getattr(termios, "PENDIN", 0)
+            self.assertEqual(after, before)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            os.close(master)
+            os.close(slave)
+
+
+if __name__ == "__main__":
+    unittest.main()

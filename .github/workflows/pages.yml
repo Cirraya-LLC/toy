@@ -11,7 +11,11 @@ on:
     paths:
       - "site/**"
       - "index/toy-index.json"
+      - "index/featured.txt"
       - "scripts/build-site.sh"
+      - "scripts/health.py"
+      - "scripts/build_site.py"
+      - "internal/index/categories.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -31,14 +35,30 @@ jobs:
   # toy.cirraya.com behind main until someone noticed).
   build:
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.digest.outputs.sha256 }}
+      health: ${{ steps.digest.outputs.health }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@v6
+        with:
+          path: report/health.json
+          key: toy-health-v1-read-${{ github.run_id }}
+          restore-keys: toy-health-v1-
 
       # Copies the index byte for byte and generates the three language pages; it
       # fails the job rather than publish an index the client cannot read.
       - run: bash scripts/build-site.sh
+        env:
+          TOY_HEALTH_REPORT: report/health.json
+      - id: digest
+        run: |
+          echo "sha256=$(sha256sum site/index.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "health=$(sha256sum site/health.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       # Publish what the site serves, not the sources it is built from. Listing what
       # to leave out (rather than what to keep) means a file added to site/ later is
@@ -48,7 +68,8 @@ jobs:
           set -euo pipefail
           mkdir _site
           cp -R site/. _site/
-          rm -r _site/README.md _site/index.template.html _site/packages.template.html _site/i18n.json _site/partials
+          rm -r _site/README.md _site/*.template.html _site/i18n.json _site/partials
+          (cd _site && sha256sum index.json health.json) >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -67,6 +88,25 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+      - name: verify the index served on the public domain
+        env:
+          EXPECTED: ${{ needs.build.outputs.digest }}
+          HEALTH: ${{ needs.build.outputs.health }}
+        run: |
+          set -euo pipefail
+          for delay in 0 5 10 15 30 60 90 120; do
+            sleep "$delay"
+            if curl --max-time 30 -fsS "https://toy.cirraya.com/index.json?deployment=$GITHUB_RUN_ID-$delay" -o live.json &&
+              echo "$EXPECTED  live.json" | sha256sum --check --status &&
+              curl --max-time 30 -fsS "https://toy.cirraya.com/health.json?deployment=$GITHUB_RUN_ID-$delay" -o health.json &&
+              echo "$HEALTH  health.json" | sha256sum --check --status; then
+              echo "Public index and health report match the build."
+              exit 0
+            fi
+          done
+          echo "Public index or health report did not converge to this deployment." >&2
+          exit 1
 
   # A failed deploy leaves https://toy.cirraya.com/index.json behind main silently;
   # open an issue (or comment on the existing one) so it does not sit unnoticed.

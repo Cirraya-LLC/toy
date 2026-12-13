@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 BIN   := ./toy
 
-.PHONY: all fmt build vet test index-urls e2e e2e-inline check index-check index-gen site snapshot verify-toyfile clean
+.PHONY: all fmt build vet test index-urls e2e e2e-inline check index-check index-gen site site-check snapshot verify-toyfile clean
 
 all: check
 
@@ -27,7 +27,7 @@ e2e:
 e2e-inline:
 	bash scripts/e2e-inline.sh
 
-check: fmt build vet test e2e e2e-inline
+check: fmt build vet test e2e e2e-inline site-check
 
 # Index regression check: actually install, run and uninstall every entry in
 # index/toy-index.json.
@@ -60,6 +60,9 @@ index-gen:
 # .github/workflows/pages.yml runs exactly this script and publishes site/ to GitHub Pages.
 site:
 	bash scripts/build-site.sh
+
+site-check: build site
+	python3 -B scripts/catalog_test.py
 
 # Build locally the way a release does (needs goreleaser installed).
 snapshot:

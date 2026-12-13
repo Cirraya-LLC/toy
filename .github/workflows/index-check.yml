@@ -81,7 +81,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out
-          bash scripts/index-check.sh --results "out/results-${{ matrix.os }}.tsv"
+          bash scripts/index-check.sh --results "out/results-${{ matrix.os }}.tsv" \
+            --health "out/runtime-${{ matrix.os }}.tsv"
 
       # For the dead job below. Kept even when entries fail, which is when it matters.
       - uses: actions/upload-artifact@v7
@@ -104,10 +105,53 @@ jobs:
         run: bash scripts/index-urls.sh --only "${{ steps.only.outputs.ids }}"
 
       - name: index-urls (everything)
-        if: github.event_name != 'pull_request'
+        if: "!cancelled() && github.event_name != 'pull_request'"
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash scripts/index-urls.sh
+        run: |
+          mkdir -p out
+          bash scripts/index-urls.sh --health "out/urls-${{ matrix.os }}.tsv"
+
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && github.event_name != 'pull_request'"
+        with:
+          name: observations-${{ matrix.os }}
+          path: |
+            out/runtime-*.tsv
+            out/urls-*.tsv
+          retention-days: 7
+
+  # A failed installation is useful data too. Keep the maintenance TSVs for
+  # the dead job separate from the small, public, log-free report.
+  health:
+    needs: check
+    if: "!cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: observations-*
+          path: observations
+          merge-multiple: true
+      - run: python3 scripts/health.py observations report/health.json --run-id "${{ github.run_id }}"
+      - uses: actions/cache/save@v6
+        with:
+          path: report/health.json
+          key: toy-health-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+  publish-health:
+    needs: health
+    if: "!cancelled() && needs.health.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: publish the fresh observations from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref main
 
   # A failure of the scheduled run has to leave a trace: nobody reads the logs of a
   # workflow that runs every day. If an issue with the same title is already open, comment

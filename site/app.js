@@ -56,21 +56,50 @@ if (list && tools) {
   none.textContent = t('none');
   none.hidden = true;
   list.after(none);
+  const category = document.getElementById('category');
+  const collection = document.getElementById('collection');
+  const reset = document.getElementById('clear');
+  const controls = [q, os, sort, category, collection];
+  const params = new URLSearchParams(location.search);
+  for (const el of controls) {
+    const value = params.get(el.id);
+    if (value && (el === q || [...el.options].some(o => o.value === value))) el.value = value;
+  }
 
-  const apply = () => {
+  function rank(row, needle) {
+    if (!needle) return 0;
+    const d = row.dataset;
+    if (d.id === needle) return 4;
+    if (d.commands.split(' ').includes(needle)) return 3;
+    if (d.id.split('/')[1] === needle) return 2;
+    if (d.name.startsWith(needle)) return 1;
+    return 0;
+  }
+
+  function apply() {
     const needle = q.value.trim().toLowerCase();
     const want = os.value;
-    const ordered = rows.slice().sort(sort.value === 'name'
-      ? (a, b) => a.dataset.name.localeCompare(b.dataset.name)
-      : (a, b) => Number(b.dataset.stars) - Number(a.dataset.stars));
+    const byName = (a, b) => a.dataset.name.localeCompare(b.dataset.name);
+    const compare = {
+      name: byName,
+      stars: (a, b) => Number(b.dataset.stars) - Number(a.dataset.stars),
+      new: (a, b) => b.dataset.added.localeCompare(a.dataset.added)
+    }[sort.value];
+    const ordered = rows.slice().sort((a, b) =>
+      rank(b, needle) - rank(a, needle) || compare(a, b) || byName(a, b));
     let shown = 0;
-    for (const r of ordered) {
-      // "?" is a package whose platforms only its own toy.toml knows: it stays in every
-      // platform's list rather than vanishing from all of them.
-      const oses = r.dataset.os.split(' ');
-      const ok = (!needle || r.dataset.hay.includes(needle)) &&
-                 (!want || oses.includes(want) || oses.includes('?'));
-      r.hidden = !ok;
+    for (const row of ordered) {
+      const d = row.dataset;
+      const supported = d.os.split(' ');
+      const base = want === 'macos' ? 'darwin' : want;
+      const tested = d.tested.split(' ').some(p => p === base || p.startsWith(base + '/'));
+      const onPlatform = collection.value === 'tested' ? tested :
+        supported.includes(want) || supported.includes('script') || tested;
+      const ok = (!needle || d.hay.includes(needle)) &&
+        (!want || onPlatform) &&
+        (!category.value || d.category.split(' ').includes(category.value)) &&
+        (!collection.value || d.collection.split(' ').includes(collection.value));
+      row.hidden = !ok;
       if (ok) shown++;
     }
     list.append(...ordered);
@@ -78,8 +107,24 @@ if (list && tools) {
     count.textContent = shown === rows.length
       ? t('count_all', { n: rows.length })
       : t('count_some', { n: shown, all: rows.length });
-  };
-  for (const el of [q, os, sort]) el.addEventListener('input', apply);
+
+    const state = new URLSearchParams();
+    for (const el of controls) {
+      if (el.value && (el !== sort || el.value !== 'stars')) state.set(el.id, el.value);
+    }
+    const query = state.size ? '?' + state.toString() : '';
+    if (/^https?:$/.test(location.protocol)) {
+      history.replaceState(null, '', location.pathname + query + location.hash);
+      for (const a of document.querySelectorAll('.langnav a')) a.search = query;
+    }
+  }
+  for (const el of controls) el.addEventListener('input', apply);
+  reset.addEventListener('click', () => {
+    q.value = '';
+    for (const el of [os, sort, category, collection]) el.selectedIndex = 0;
+    apply();
+    q.focus();
+  });
   tools.hidden = false;
   apply();
 }

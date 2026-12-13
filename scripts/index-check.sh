@@ -22,6 +22,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INDEX="$ROOT/index/toy-index.json"
 ONLY=""
 SEED_CONFIG=""   # config.toml template seeded into each throwaway TOY_HOME; see --config
+HEALTH=""
 RESULTS=""       # --results: one "id<TAB>pass|fail|skip<TAB>detail" line per entry, for scripts
 TIMEOUT=300      # per-entry install ceiling. Downloads really can be slow, but a hang
                  # must not drag down the whole run
@@ -38,6 +39,7 @@ Usage: scripts/index-check.sh [options]
                         index is added. Use it to test non-default hosts ([hosts.*] for
                         a self-hosted gitea), and to let this script self-test offline
                         (a fake upstream over file://)
+  --health <file>       write per-platform observations without logs or local paths
   --results <file>      also write one line per entry, id<TAB>pass|fail|skip<TAB>detail,
                         for a script to read (the discovery workflow keeps only passes)
 
@@ -57,6 +59,7 @@ while [ $# -gt 0 ]; do
     --only)    [ $# -ge 2 ] || { usage; exit 2; }; ONLY="$2"; shift 2 ;;
     --timeout) [ $# -ge 2 ] || { usage; exit 2; }; TIMEOUT="$2"; shift 2 ;;
     --config)  [ $# -ge 2 ] || { usage; exit 2; }; SEED_CONFIG="$2"; shift 2 ;;
+    --health) [ $# -ge 2 ] || { usage; exit 2; }; HEALTH="$2"; shift 2 ;;
     --results) [ $# -ge 2 ] || { usage; exit 2; }; RESULTS="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage; exit 2 ;;
@@ -71,6 +74,7 @@ if [ -t 2 ]; then C_G=$'\033[32m'; C_R=$'\033[31m'; C_Y=$'\033[33m'; C_0=$'\033[
 else C_G=''; C_R=''; C_Y=''; C_0=''; fi
 say() { printf '%s\n' "$*" >&2; }
 die() { printf '%s✗%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 2; }
+if [ -n "$HEALTH" ]; then : > "$HEALTH" || die "cannot write --health file $HEALTH"; fi
 if [ -n "$RESULTS" ]; then : > "$RESULTS" || die "cannot write --results file $RESULTS"; fi
 
 # tmo is a portable timeout: macOS ships no timeout(1), and the CI matrix includes macos.
@@ -268,6 +272,14 @@ ID=""; SRC=""; LOG="$WORK/install.log"; HOME_DIR=""
 # result appends one machine-readable line for --results. Tabs and newlines in the
 # detail would break the format, so they become spaces.
 result() { # $1=pass|fail|skip $2=detail
+  if [ -n "$HEALTH" ]; then
+    local outcome="$1"
+    case "$1" in
+      pass) outcome=tested; [ -z "$fallback_from" ] || outcome=fallback ;;
+      fail) outcome=failed; [ -z "${3:-}" ] || outcome=known ;;
+    esac
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$ID" "$PLATFORM" "$outcome" "$checked_tag" "$fallback_from" "${3:-}" "${ImageOS:-}" >> "$HEALTH"
+  fi
   [ -n "$RESULTS" ] || return 0
   printf '%s\t%s\t%s\n' "$ID" "$1" "$(printf '%s' "$2" | tr '\t\n' '  ')" >> "$RESULTS"
 }
@@ -290,7 +302,7 @@ fail() { # $1=category $2=explanation
         tail -n 12 "$LOG" 2>/dev/null | sed 's/^/      | /' >&2
         printf '%s\t%s\t%s\n' "$ID" "$url" "$1: $why" >> "$WORK/known.txt"
         KNOWN=$((KNOWN+1))
-        result fail "known upstream ($url): $1: $why"
+        result fail "known upstream ($url): $1: $why" "$url"
         rm -rf "$HOME_DIR"
         return ;;
       closed)
@@ -321,6 +333,8 @@ N=0
 
 while IFS=$'\t' read -r ID SRC; do
   [ -n "$ID" ] || continue
+  checked_tag=""
+  fallback_from=""
   N=$((N+1))
   HOME_DIR="$WORK/home-$N"
   mkdir -p "$HOME_DIR"
@@ -371,9 +385,11 @@ while IFS=$'\t' read -r ID SRC; do
 
   # toy fell back to the release before the newest tag (its file was missing). Find
   # out whether that tag is still being published or its file was renamed.
+  checked_tag="$(sed -n 's/^tag[[:space:]]*=[[:space:]]*"\([^"]*\)"$/\1/p' "$HOME_DIR"/installed/*.toml 2>/dev/null | head -1)"
   pending=""
   if grep -q ' is tagged, but its release file' "$LOG"; then
     newtag=$(sed -n 's/^warning: [^ ]* \([^ ]*\) is tagged, but its release file.*/\1/p' "$LOG" | head -n 1)
+    fallback_from="$newtag"
     state="$(release_state "$SRC" "$newtag")"
     got=$(sed -n 's/.*Installing \([^ ,]*\),.*/\1/p' "$LOG" | head -n 1)
     case "$state" in
