@@ -8,6 +8,7 @@ from pathlib import Path
 
 PLATFORM = re.compile(r"(?:linux|darwin)/[a-z0-9_]+(?:/[a-z0-9_]+)?")
 LINK = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/(?:issues|actions/runs)/[0-9]+")
+RUNNER = re.compile(r"[a-zA-Z0-9_.-]{1,40}")
 TAG = re.compile(r"[a-zA-Z0-9_.+-]{0,100}")
 # Runtime observations take precedence over link probes. An error on either
 # runner wins a tie, so a second successful URL probe cannot hide a failure.
@@ -46,7 +47,7 @@ def collect(packages, inputs, checked_at, run_id):
                 observation["fallback_from"] = fallback
             if LINK.fullmatch(link):
                 observation["issue"] = link
-            if runtime and re.fullmatch(r"[a-zA-Z0-9_.-]{1,40}", runner):
+            if runtime and RUNNER.fullmatch(runner):
                 observation["runner"] = runner
             by_platform = records[name]["platforms"]
             rank = (int(runtime), STATES[state])
@@ -64,11 +65,38 @@ def for_site(packages, report):
     # New, modified or delisted entries cannot inherit a previous result.
     if report.get("version") != 1:
         raise ValueError("unsupported report version")
-    observations = report["packages"]
-    return {**report, "packages": {
-        p["id"]: observations[p["id"]] for p in packages
-        if observations.get(p["id"], {}).get("digest") == digest(p)
-    }}
+    # Project the public schema again when reusing a cached report. Keep stale
+    # data visible, but drop unknown fields (including raw workflow output).
+    public = {"version": 1, "packages": {}}
+    if not report.get("packages") and not report.get("checked_at"):
+        return public
+    stamp = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        raise ValueError("health report timestamp requires a timezone")
+    public["checked_at"] = stamp.astimezone(timezone.utc).isoformat(timespec="seconds")
+    run_id = report.get("run_id")
+    if isinstance(run_id, int) and run_id > 0:
+        public["run_id"] = run_id
+    for package in packages:
+        name = package["id"]
+        row = report["packages"].get(name, {})
+        if row.get("digest") != digest(package):
+            continue
+        platforms = {}
+        for platform, sample in row.get("platforms", {}).items():
+            status = sample.get("status")
+            if not PLATFORM.fullmatch(platform) or status not in STATES:
+                continue
+            clean = {"status": status}
+            for key, pattern in (("tag", TAG), ("fallback_from", TAG), ("issue", LINK),
+                                 ("runner", RUNNER)):
+                value = sample.get(key)
+                if isinstance(value, str) and value and pattern.fullmatch(value):
+                    clean[key] = value
+            platforms[platform] = clean
+        if platforms:
+            public["packages"][name] = {"digest": row["digest"], "platforms": platforms}
+    return public
 
 
 if __name__ == "__main__":

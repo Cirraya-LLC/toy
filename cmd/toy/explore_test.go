@@ -36,6 +36,8 @@ func TestExploreCollections(t *testing.T) {
 		var r struct{ Results []exploreHit }
 		if err := json.Unmarshal([]byte(out), &r); err != nil || len(r.Results) != want {
 			t.Errorf("%s %s got %s", collection, platform, out)
+		} else if collection == "tested" && want > 0 && (len(r.Results[0].Tested) != 1 || r.Results[0].Tested[0] != platform) {
+			t.Errorf("missing test platform: %s", out)
 		}
 	}
 	for _, c := range []string{"picks", "new", "gems", "all"} {

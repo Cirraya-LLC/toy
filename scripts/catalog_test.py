@@ -73,6 +73,11 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual(for_site([dict(pkg, desc="new")], report), report)
             for changed in ([], [dict(pkg, source="github:other/tool")], [dict(pkg, toyfile="")]):
                 self.assertEqual(for_site(changed, report)["packages"], {})
+            samples["linux/arm64"].update(log="private runner output", issue="untrusted")
+            samples["linux/unknown"] = {"status": "invalid"}
+            cleaned = for_site([pkg], report)["packages"][pkg["id"]]["platforms"]
+            self.assertEqual(cleaned["linux/arm64"], {"status": "download", "tag": "v2"})
+            self.assertNotIn("linux/unknown", cleaned)
             for row in ("one/tool\tlinux/arm64\ttested\tv2\t\t\t\n", "malformed row\n"):
                 urls.write_text(row)
                 with self.assertRaises(ValueError):
@@ -80,7 +85,12 @@ class CatalogTest(unittest.TestCase):
 
     def test_explore_terminal(self):
         with tempfile.TemporaryDirectory() as tmp:
-            url = Path("site/index.json").resolve().as_uri()
+            # No dependency on any particular project remaining listed.
+            fixture = Path(tmp, "index.json")
+            fixture.write_text(json.dumps({"version": 1, "packages": [
+                {"id": "sample/rg", "source": "github:sample/rg"},
+                {"id": "sample/other", "source": "github:sample/other"}]}))
+            url = fixture.as_uri()
             Path(tmp, "config.toml").write_text(f'[[index]]\nname="test"\nurl="{url}"\n')
             for mode in ("escape", "ctrl-c", "sigterm"):
                 with self.subTest(mode=mode):
@@ -105,7 +115,11 @@ class CatalogTest(unittest.TestCase):
         try:
             expect(b"Esc quit")
             os.write(master, b"rg")
-            self.assertIn(b"BurntSushi/ripgrep", expect(b"Esc quit"))
+            # The two input characters can arrive on separate reads.
+            typed = expect(b"Esc quit")
+            if b"Search  rg" not in typed:
+                typed = expect(b"Esc quit")
+            self.assertIn(b"sample/rg", typed)
             os.write(master, b"\rY")
             expect(b"Install? [y/N]")
             os.write(master, b"\x1b[200~y\r\x1b[201~")

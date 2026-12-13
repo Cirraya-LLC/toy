@@ -24,7 +24,7 @@ ONLY=""
 HEALTH=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --health) HEALTH="$2"; shift 2 ;;
+    --health) [ $# -ge 2 ] || exit 2; HEALTH="$2"; shift 2 ;;
     --index) INDEX="$2"; shift 2 ;;
     --only)  ONLY="$2";  shift 2 ;;
     -h|--help) echo "usage: index-urls.sh [--health FILE] [--index PATH] [--only id[,id...]]"; exit 0 ;;
@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -f "$INDEX" ] || { echo "no index at $INDEX" >&2; exit 2; }
+INDEX="$(cd "$(dirname "$INDEX")" && pwd)/$(basename "$INDEX")"
 
 TOY="$(mktemp -d)/toy"
 ( cd "$ROOT" && go build -o "$TOY" ./cmd/toy ) || exit 2
@@ -43,10 +44,11 @@ export TOY_HOME="$HOME_DIR"
 # Only the index under test: toy comes configured with the published one, which would
 # otherwise answer first for every entry already live (same as index-check.sh).
 "$TOY" index rm default >/dev/null 2>&1 || true
-"$TOY" index add local "file://$INDEX" >/dev/null 2>&1
+"$TOY" index add local "$INDEX" >/dev/null 2>&1 || { echo "cannot configure $INDEX" >&2; exit 2; }
 
 HEALTH="$HEALTH" TOY="$TOY" TOYINDEX="$TOYINDEX" LIST="$ROOT/index/upstream-issues.txt" INDEX="$INDEX" ONLY="$ONLY" python3 - <<'PY'
-import json, os, re, subprocess, sys
+import json, os, subprocess, sys, tomllib
+from concurrent.futures import ThreadPoolExecutor
 
 toy, index, only = os.environ["TOY"], os.environ["INDEX"], os.environ["ONLY"]
 toyindex, upstream_list = os.environ["TOYINDEX"], os.environ["LIST"]
@@ -66,13 +68,12 @@ ok = bad = 0
 no_platform = []
 fails = []
 excused = []   # (id, platforms, why, link): missing for a reason that is upstream's
+# Keep a single bounded pool. Consume each package's results in platform
+# order so the report is reproducible on both runners.
+pool = ThreadPoolExecutor(max_workers=3)
 for p in pkgs:
     tf = p.get("toyfile", "")
-    tmpl = {}
-    for line in tf.splitlines():
-        m = re.match(r'"([a-z0-9]+/[a-z0-9]+(?:/[a-z0-9]+)?)"\s*=\s*"([^"]+)"', line.strip())
-        if m:
-            tmpl[m.group(1)] = m.group(2)
+    tmpl = tomllib.loads(tf).get("artifact", {})
     if not tmpl:
         # A pointer entry: the toyfile lives upstream and this check cannot see it.
         no_platform.append(p["id"])
@@ -80,7 +81,10 @@ for p in pkgs:
     r = subprocess.run([toy, "info", "--json", p["id"]], capture_output=True, text=True)
     try:
         info = json.loads(r.stdout)
-    except Exception:
+    except (ValueError, TypeError):
+        actual = tag = ""
+        for plat in tmpl:
+            record(plat, "failed")
         fails.append((p["id"], "-", "could not resolve a version"))
         bad += 1
         continue
@@ -88,15 +92,15 @@ for p in pkgs:
     owner, repo = p["source"].split(":", 1)[1].split("/", 1)
 
     def check(tag, ver):
-        out = []
-        for plat, t in sorted(tmpl.items()):
+        def probe(pair):
+            plat, t = pair
             asset = t.replace("{version}", ver).replace("{tag}", tag)
             url = f"https://github.com/{owner}/{repo}/releases/download/{tag}/{asset}"
             code = subprocess.run(
                 ["curl", "-sSIL", "--max-time", "30", "-o", "/dev/null", "-w", "%{http_code}", url],
                 capture_output=True, text=True).stdout.strip()
-            out.append((plat, code, asset))
-        return out
+            return plat, code, asset
+        return list(pool.map(probe, sorted(tmpl.items())))
 
     actual = tag
     results = check(tag, ver)
@@ -145,6 +149,9 @@ for p in pkgs:
             bad += 1
             fails.append((p["id"], plat, f"HTTP {code}  {asset}"))
 
+pool.shutdown()
+if report:
+    report.close()
 print(f"\n════ {ok} URLs returned 200 / {bad} did not ({len(pkgs)} entries) ════")
 if no_platform:
     print(f"({len(no_platform)} entries carry no inline toyfile, so their assets cannot be checked here)")
