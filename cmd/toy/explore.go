@@ -26,6 +26,7 @@ type exploreHit struct {
 	Desc       string   `json:"desc"`
 	Commands   []string `json:"commands,omitempty"`
 	Platforms  []string `json:"platforms,omitempty"`
+	Tested     []string `json:"tested,omitempty"`
 	Categories []string `json:"categories"`
 	Packaging  string   `json:"packaging_from"`
 	Stars      int      `json:"stars,omitempty"`
@@ -109,6 +110,7 @@ func runExplore(ctx context.Context, args []string) error {
 	for _, r := range results {
 		e := r.Entry
 		note := notes[r.Index][e.ID]
+		var tested []string
 		switch *collection {
 		case "new":
 			t, err := time.Parse(time.RFC3339, note.Added)
@@ -128,22 +130,25 @@ func runExplore(ctx context.Context, args []string) error {
 			if h == nil || h.Stale {
 				continue
 			}
-			ok := false
 			for plat, o := range h.Platforms {
 				if (o.Status == "tested" || o.Status == "fallback") && (index.Facts{Platforms: []string{plat}}).MatchesPlatform(filter.platform, filter.candidates) {
-					ok = true
-					break
+					tested = append(tested, plat)
 				}
 			}
-			if !ok {
+			if len(tested) == 0 {
 				continue
 			}
+			slices.Sort(tested)
 		}
 		from := "author"
 		if e.Toyfile != "" {
 			from = "index"
 		}
-		hits = append(hits, exploreHit{ID: e.ID, Source: e.Source, Index: r.Index, Desc: e.Desc, Commands: r.Facts.Commands, Platforms: r.Facts.Platforms, Categories: r.Facts.Categories, Packaging: from, Stars: e.Stars, catalogNote: note})
+		hits = append(hits, exploreHit{
+			ID: e.ID, Source: e.Source, Index: r.Index, Desc: e.Desc,
+			Commands: r.Facts.Commands, Platforms: r.Facts.Platforms, Tested: tested,
+			Categories: r.Facts.Categories, Packaging: from, Stars: e.Stars, catalogNote: note,
+		})
 		if *limit > 0 && len(hits) >= *limit {
 			break
 		}
@@ -156,13 +161,21 @@ func runExplore(ctx context.Context, args []string) error {
 		return nil
 	}
 	rows := [][]string{{"COMMAND", "PACKAGE", "CATEGORY", "DESCRIPTION"}}
+	if *collection == "tested" {
+		rows[0][2] = "TESTED ON"
+	}
 	choices := make([]ui.Choice, len(hits))
 	for i, h := range hits {
 		cmd := qryOr(strings.Join(h.Commands, ", "), "—")
 		cats := strings.Join(h.Categories, ", ")
-		rows = append(rows, []string{cmd, h.ID, cats, qryTrunc(h.Desc, qryDescWidth)})
+		column, builds := cats, qryOr(strings.Join(h.Platforms, ", "), "see upstream")
+		if len(h.Tested) > 0 {
+			column = strings.Join(h.Tested, ", ")
+			builds = "tested on " + column
+		}
+		rows = append(rows, []string{cmd, h.ID, column, qryTrunc(h.Desc, qryDescWidth)})
 		choices[i] = ui.Choice{Title: cmd, ID: h.ID, Description: h.Desc, Commands: h.Commands,
-			Details: h.Source + " · packaging from " + h.Packaging + " · " + qryOr(strings.Join(h.Platforms, ", "), "see upstream"),
+			Details: h.Source + " · packaging from " + h.Packaging + " · " + builds,
 			Search:  strings.Join([]string{h.ID, cmd, h.Desc, cats}, " ")}
 	}
 	if *plain || !interactive() {

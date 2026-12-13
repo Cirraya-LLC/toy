@@ -46,7 +46,7 @@ type packageHealth struct {
 
 var healthLink = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|actions/runs)/[0-9]+$`)
 
-// Health is optional, display-only and scoped to the user's chosen index.
+// Metadata is optional, display-only and scoped to the user's chosen index.
 // Never ask the default site about an install by URL or direct host reference.
 func readIndexData(ctx context.Context, cfg store.Config, name, file string) ([]byte, error) {
 	for _, spec := range cfg.Indexes {

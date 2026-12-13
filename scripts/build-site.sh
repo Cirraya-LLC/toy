@@ -3,7 +3,7 @@
 #   1. Copy index/toy-index.json to site/index.json (**the same bytes** — never hand-copy
 #      a second version; the two would inevitably drift, and drift means the site lists
 #      packages that cannot be installed).
-#   2. Generate three static pages from site/index.template.html + site/i18n.json
+#   2. Build the catalog, package details and home page in three languages
 #      (English at the site root, Simplified Chinese at /zh-Hans/, Traditional at /zh-Hant/).
 #      **No hand-maintaining three HTML files** (they would drift), and **no pure
 #      client-side switching** either: with JS disabled only one language would survive,

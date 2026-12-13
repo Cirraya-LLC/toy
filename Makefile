@@ -55,7 +55,7 @@ index-gen:
 	go run ./cmd/toy-index gen $(ARGS)
 
 # The static site (site/). Two jobs: copy index/toy-index.json to site/index.json and
-# validate it, then generate three static pages from index.template.html + i18n.json
+# validate it, then generate home, catalog and package pages in each language
 # (Simplified Chinese / Traditional Chinese / English).
 # .github/workflows/pages.yml runs exactly this script and publishes site/ to GitHub Pages.
 site:
